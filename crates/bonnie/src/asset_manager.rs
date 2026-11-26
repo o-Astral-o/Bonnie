@@ -5,6 +5,7 @@
 //! bytes, and export copies it out. Replace the three `TODO` points with the game's own formats.
 
 use crate::prelude::*;
+use crate::prelude::rpf_support::load_rpf;
 
 pub struct AssetManager {
     /// Everything loaded, in load order.
@@ -66,7 +67,7 @@ impl AssetManager {
     }
 
     /// TODO: open the game's containers and list their assets. This lists plain files.
-    fn load_paths(&self, paths: &[PathBuf]) -> TemplateResult<Vec<Asset>> {
+    fn load_paths(&self, paths: &[PathBuf]) -> BonnieResult<Vec<Asset>> {
         let mut files = Vec::new();
         for path in paths {
             collect_files(path, &mut files)?;
@@ -74,38 +75,34 @@ impl AssetManager {
 
         let assets = files
             .into_par_iter()
-            .filter_map(|path| {
-                let size = fs::metadata(&path).ok()?.len();
-                let extension = path
+            .map(|path| -> BonnieResult<Vec<Asset>> {
+                let ext = path
                     .extension()
-                    .map(|extension| extension.to_string_lossy().into_owned())
+                    .map(|e| e.to_string_lossy().to_ascii_lowercase())
                     .unwrap_or_default();
-                let name = path.file_name()?.to_string_lossy().into_owned();
 
-                Some(Asset::new(
-                    name,
-                    Location {
-                        path,
-                        offset: 0,
-                        size,
-                    },
-                    AssetKind::RawFile(RawFileAsset { extension }),
-                ))
+                match ext.as_str() {
+                    "rpf" => load_rpf(&path),
+                    _ => Ok(vec![]),
+                }
             })
+            .collect::<BonnieResult<Vec<_>>>()?
+            .into_iter()
+            .flatten()
             .collect();
 
         Ok(assets)
     }
 
     /// TODO: decode the asset for the preview pane. This shows the raw bytes.
-    fn preview_asset(&self, asset: &Asset, _settings: &Settings) -> TemplateResult<AssetPreview> {
+    fn preview_asset(&self, asset: &Asset, _settings: &Settings) -> BonnieResult<AssetPreview> {
         let bytes = read_location(&asset.location)?;
 
         Ok(AssetPreview::RawFile(asset.name.clone(), bytes))
     }
 
     /// TODO: decode and save the asset in the formats the settings ask for. This copies it out.
-    fn export_asset(&self, asset: &Asset, settings: &Settings) -> TemplateResult<()> {
+    fn export_asset(&self, asset: &Asset, settings: &Settings) -> BonnieResult<()> {
         let directory = settings
             .output_directory()
             .join("Template")
@@ -121,7 +118,7 @@ impl AssetManager {
 }
 
 /// Every file under `path`, or `path` itself when it is a file.
-fn collect_files(path: &Path, output: &mut Vec<PathBuf>) -> TemplateResult<()> {
+fn collect_files(path: &Path, output: &mut Vec<PathBuf>) -> BonnieResult<()> {
     if path.is_file() {
         output.push(path.to_path_buf());
         return Ok(());
@@ -135,7 +132,7 @@ fn collect_files(path: &Path, output: &mut Vec<PathBuf>) -> TemplateResult<()> {
 }
 
 /// The bytes an asset's location points at.
-fn read_location(location: &Location) -> TemplateResult<Vec<u8>> {
+fn read_location(location: &Location) -> BonnieResult<Vec<u8>> {
     let mut file = File::open(&location.path)?;
     file.seek(SeekFrom::Start(location.offset))?;
 
@@ -267,7 +264,7 @@ impl tessera_app::AssetManager for AssetManager {
 
         match preview {
             Ok(preview) => controller.preview_update(request_id, preview),
-            Err(TemplateError::Unsupported(_)) => {
+            Err(BonnieError::Unsupported(_)) => {
                 controller.preview_update(request_id, AssetPreview::NotSupported)
             }
             Err(_) => controller.preview_update(request_id, AssetPreview::PreviewError),
@@ -303,7 +300,7 @@ impl tessera_app::AssetManager for AssetManager {
 
                         let status = match self.export_asset(asset, &settings) {
                             Ok(()) => AssetStatus::EXPORTED,
-                            Err(TemplateError::Unsupported(_)) => AssetStatus::NOT_SUPPORTED,
+                            Err(BonnieError::Unsupported(_)) => AssetStatus::NOT_SUPPORTED,
                             Err(_) => AssetStatus::ERROR,
                         };
                         asset.status.set(status);

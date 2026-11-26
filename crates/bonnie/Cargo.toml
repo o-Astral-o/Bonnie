@@ -23,6 +23,7 @@ tessera-app = { path = "../tessera-lib/crates/tessera-app", features = [
     "sounds",
     "raw-files",
     "srgb-preview",
+    "multi-file"
 ] }
 
 # porter-lib: asset types (models, images, animations, audio), readers and threading (local

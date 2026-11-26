@@ -99,7 +99,7 @@ pub trait PatternReaderExt {
 }
 pub trait BitStreamExt {
     /// Skips the specified number of bits using Seek for efficiency.
-    fn skip_bits_seek(&mut self, bits: u64) -> TemplateResult<()>;
+    fn skip_bits_seek(&mut self, bits: u64) -> BonnieResult<()>;
 }
 
 // Implement the trait for BitStream<T> where T implements Read and Seek
@@ -108,7 +108,7 @@ where
     T: Read + Seek,
 {
     #[inline]
-    fn skip_bits_seek(&mut self, bits: u64) -> TemplateResult<()> {
+    fn skip_bits_seek(&mut self, bits: u64) -> BonnieResult<()> {
         if bits == 0 {
             return Ok(());
         }

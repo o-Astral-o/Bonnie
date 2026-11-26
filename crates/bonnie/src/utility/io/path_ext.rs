@@ -27,8 +27,8 @@ impl PathExt for Path {
 pub trait StringPathExt {
     fn as_path(&self) -> &Path;
     fn to_path(&self) -> PathBuf;
-    fn file_stem(&self) -> TemplateResult<&str>;
-    fn file_name(&self) -> TemplateResult<&str>;
+    fn file_stem(&self) -> BonnieResult<&str>;
+    fn file_name(&self) -> BonnieResult<&str>;
 
     /// Return the file name with everything after the first '.' removed.
     /// Examples: "archive.tar.gz" -> "archive", ".gitignore" -> "".
@@ -57,18 +57,18 @@ where
         PathBuf::from(self.as_ref())
     }
 
-    fn file_stem(&self) -> TemplateResult<&str> {
+    fn file_stem(&self) -> BonnieResult<&str> {
         self.as_path()
             .file_stem()
             .and_then(|s| s.to_str())
-            .ok_or_else(|| TemplateError::from("String has no file stem"))
+            .ok_or_else(|| BonnieError::from("String has no file stem"))
     }
 
-    fn file_name(&self) -> TemplateResult<&str> {
+    fn file_name(&self) -> BonnieResult<&str> {
         self.as_path()
             .file_name()
             .and_then(|s| s.to_str())
-            .ok_or_else(|| TemplateError::from("String has no file name"))
+            .ok_or_else(|| BonnieError::from("String has no file name"))
     }
 
     fn file_name_purge_extensions(&self) -> String {

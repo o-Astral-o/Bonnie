@@ -6,8 +6,14 @@ pub use crate::{
         AnimationAsset, Asset, AssetKind, ImageAsset, Location, MaterialAsset, ModelAsset,
         RawFileAsset, SoundAsset,
     },
+    packages::{
+        rpf_support,
+        rpf9::{
+            rpf9_support
+        }
+    },
     utility::{
-        error::{TemplateError, TemplateResult},
+        error::{BonnieError, BonnieResult},
         io_ext::{BitStreamExt, PatternReaderExt, SeekReadExt},
         path_ext::{PathExt, StringPathExt},
         sanitize::SanitizeExt,

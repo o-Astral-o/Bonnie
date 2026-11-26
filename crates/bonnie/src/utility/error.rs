@@ -2,10 +2,10 @@
 //! want to tell apart, and a `From` for each library error that flows through `?`.
 use std::fmt;
 
-pub type TemplateResult<T> = Result<T, TemplateError>;
+pub type BonnieResult<T> = Result<T, BonnieError>;
 
 #[derive(Debug)]
-pub enum TemplateError {
+pub enum BonnieError {
     Io(std::io::Error),
     Utf8(std::string::FromUtf8Error),
     Texture(porter_texture::TextureError),
@@ -22,7 +22,7 @@ pub enum TemplateError {
     String(String),
 }
 
-impl TemplateError {
+impl BonnieError {
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::InvalidData(message.into())
     }
@@ -36,7 +36,7 @@ impl TemplateError {
     }
 }
 
-impl fmt::Display for TemplateError {
+impl fmt::Display for BonnieError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(err) => write!(f, "I/O error: {err}"),
@@ -53,51 +53,51 @@ impl fmt::Display for TemplateError {
     }
 }
 
-impl std::error::Error for TemplateError {}
+impl std::error::Error for BonnieError {}
 
-impl From<std::io::Error> for TemplateError {
+impl From<std::io::Error> for BonnieError {
     fn from(value: std::io::Error) -> Self {
         Self::Io(value)
     }
 }
 
-impl From<std::string::FromUtf8Error> for TemplateError {
+impl From<std::string::FromUtf8Error> for BonnieError {
     fn from(value: std::string::FromUtf8Error) -> Self {
         Self::Utf8(value)
     }
 }
 
-impl From<porter_texture::TextureError> for TemplateError {
+impl From<porter_texture::TextureError> for BonnieError {
     fn from(value: porter_texture::TextureError) -> Self {
         Self::Texture(value)
     }
 }
 
-impl From<porter_model::ModelError> for TemplateError {
+impl From<porter_model::ModelError> for BonnieError {
     fn from(value: porter_model::ModelError) -> Self {
         Self::Model(value)
     }
 }
 
-impl From<porter_animation::AnimationError> for TemplateError {
+impl From<porter_animation::AnimationError> for BonnieError {
     fn from(value: porter_animation::AnimationError) -> Self {
         Self::Animation(value)
     }
 }
 
-impl From<porter_audio::AudioError> for TemplateError {
+impl From<porter_audio::AudioError> for BonnieError {
     fn from(value: porter_audio::AudioError) -> Self {
         Self::Audio(value)
     }
 }
 
-impl From<String> for TemplateError {
+impl From<String> for BonnieError {
     fn from(value: String) -> Self {
         Self::String(value)
     }
 }
 
-impl From<&str> for TemplateError {
+impl From<&str> for BonnieError {
     fn from(value: &str) -> Self {
         Self::String(value.to_owned())
     }

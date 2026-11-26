@@ -5,7 +5,7 @@ exclude = ["crates/porter-lib", "crates/tessera-lib"]
 resolver = "2"
 
 [profile.dev]
-opt-level = 2
+opt-level = 0
 
 [profile.release]
 lto = "fat"
