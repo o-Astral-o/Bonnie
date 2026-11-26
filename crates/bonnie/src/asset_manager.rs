@@ -1,0 +1,325 @@
+//! The backend tessera-app drives: it asks for rows, searches, sorts, previews and exports, and
+//! hands us the files or game the user picked.
+//!
+//! As shipped, loading lists every file under the chosen paths as a raw asset, preview shows its
+//! bytes, and export copies it out. Replace the three `TODO` points with the game's own formats.
+
+use crate::prelude::*;
+
+pub struct AssetManager {
+    /// Everything loaded, in load order.
+    assets: RwLock<Vec<Asset>>,
+    /// Row index to asset index, after search, column filters and sort.
+    visible: RwLock<Vec<usize>>,
+    search: RwLock<Option<SearchTerm>>,
+    filters: RwLock<AssetColumnFilters>,
+    export_cancel: AtomicCancel,
+    export_progress: AtomicProgress,
+}
+
+impl AssetManager {
+    pub fn new() -> Self {
+        Self {
+            assets: RwLock::new(Vec::new()),
+            visible: RwLock::new(Vec::new()),
+            search: RwLock::new(None),
+            filters: RwLock::new(AssetColumnFilters::default()),
+            export_cancel: AtomicCancel::new(),
+            export_progress: AtomicProgress::new(),
+        }
+    }
+
+    /// The asset behind a visible row.
+    fn asset_at<'a>(&self, assets: &'a [Asset], row: usize) -> Option<&'a Asset> {
+        let visible = self.visible.read().ok()?;
+        assets.get(*visible.get(row)?)
+    }
+
+    /// Recomputes the visible rows from the current search and column filters.
+    fn refresh_visible(&self) {
+        let assets = self.assets.read().unwrap();
+        let search = self.search.read().unwrap();
+        let filters = self.filters.read().unwrap();
+
+        let rows: Vec<usize> = assets
+            .as_slice()
+            .into_par_iter()
+            .enumerate()
+            .filter(|(_, asset)| {
+                let searched = search
+                    .as_ref()
+                    .is_none_or(|term| term.matches(asset.search_asset()));
+                let typed = filters
+                    .types
+                    .as_ref()
+                    .is_none_or(|types| types.contains(asset.kind.type_name()));
+                let status = filters
+                    .statuses
+                    .as_ref()
+                    .is_none_or(|statuses| statuses.contains(&asset.status.to_string()));
+                searched && typed && status
+            })
+            .map(|(index, _)| index)
+            .collect();
+
+        *self.visible.write().unwrap() = rows;
+    }
+
+    /// TODO: open the game's containers and list their assets. This lists plain files.
+    fn load_paths(&self, paths: &[PathBuf]) -> TemplateResult<Vec<Asset>> {
+        let mut files = Vec::new();
+        for path in paths {
+            collect_files(path, &mut files)?;
+        }
+
+        let assets = files
+            .into_par_iter()
+            .filter_map(|path| {
+                let size = fs::metadata(&path).ok()?.len();
+                let extension = path
+                    .extension()
+                    .map(|extension| extension.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let name = path.file_name()?.to_string_lossy().into_owned();
+
+                Some(Asset::new(
+                    name,
+                    Location {
+                        path,
+                        offset: 0,
+                        size,
+                    },
+                    AssetKind::RawFile(RawFileAsset { extension }),
+                ))
+            })
+            .collect();
+
+        Ok(assets)
+    }
+
+    /// TODO: decode the asset for the preview pane. This shows the raw bytes.
+    fn preview_asset(&self, asset: &Asset, _settings: &Settings) -> TemplateResult<AssetPreview> {
+        let bytes = read_location(&asset.location)?;
+
+        Ok(AssetPreview::RawFile(asset.name.clone(), bytes))
+    }
+
+    /// TODO: decode and save the asset in the formats the settings ask for. This copies it out.
+    fn export_asset(&self, asset: &Asset, settings: &Settings) -> TemplateResult<()> {
+        let directory = settings
+            .output_directory()
+            .join("Template")
+            .join(asset.kind.export_directory());
+        fs::create_dir_all(&directory)?;
+
+        let bytes = read_location(&asset.location)?;
+        let path = directory.join(asset.file_name()).sanitized();
+        fs::write(path, bytes)?;
+
+        Ok(())
+    }
+}
+
+/// Every file under `path`, or `path` itself when it is a file.
+fn collect_files(path: &Path, output: &mut Vec<PathBuf>) -> TemplateResult<()> {
+    if path.is_file() {
+        output.push(path.to_path_buf());
+        return Ok(());
+    }
+
+    for entry in fs::read_dir(path)? {
+        collect_files(&entry?.path(), output)?;
+    }
+
+    Ok(())
+}
+
+/// The bytes an asset's location points at.
+fn read_location(location: &Location) -> TemplateResult<Vec<u8>> {
+    let mut file = File::open(&location.path)?;
+    file.seek(SeekFrom::Start(location.offset))?;
+
+    let mut bytes = vec![0u8; location.size as usize];
+    file.read_exact(&mut bytes)?;
+
+    Ok(bytes)
+}
+
+impl tessera_app::AssetManager for AssetManager {
+    fn supports_files(&self) -> bool {
+        true
+    }
+
+    fn supports_games(&self) -> bool {
+        false
+    }
+
+    /// Pick a folder rather than files; the game's whole install is usually the unit of work.
+    fn loads_folders(&self) -> bool {
+        true
+    }
+
+    fn display_icon(&self) -> Option<Icon> {
+        let path = std::env::current_exe().ok()?;
+        Icon::extract(path)
+    }
+
+    fn assets_info(&self, row: usize) -> Vec<(String, Option<Color>)> {
+        let assets = self.assets.read().unwrap();
+
+        match self.asset_at(&assets, row) {
+            Some(asset) => vec![
+                (asset.name.clone(), None),
+                (asset.kind.type_name().to_string(), Some(asset.kind.color())),
+                (asset.status.to_string(), Some(asset.status.color())),
+                (asset.info(), None),
+            ],
+            None => Vec::new(),
+        }
+    }
+
+    fn assets_visible(&self) -> usize {
+        self.visible.read().unwrap().len()
+    }
+
+    fn assets_total(&self) -> usize {
+        self.assets.read().unwrap().len()
+    }
+
+    fn search(&self, term: Option<SearchTerm>) {
+        *self.search.write().unwrap() = term;
+        self.refresh_visible();
+    }
+
+    fn set_column_filters(&self, filters: AssetColumnFilters) {
+        *self.filters.write().unwrap() = filters;
+        self.refresh_visible();
+    }
+
+    fn sort(&self, column: Option<usize>, statuses: Vec<ColumnStatus>) -> Vec<ColumnStatus> {
+        let mut statuses = statuses;
+
+        let Some(column) = column else {
+            return statuses;
+        };
+
+        let sort = match statuses[column].sort {
+            Sort::None | Sort::Descending => Sort::Ascending,
+            Sort::Ascending => Sort::Descending,
+        };
+
+        for (index, status) in statuses.iter_mut().enumerate() {
+            status.sort = if index == column { sort } else { Sort::None };
+        }
+
+        let assets = self.assets.read().unwrap();
+        let mut visible = self.visible.write().unwrap();
+
+        visible.sort_by(|a, b| {
+            let order = assets[*a].compare(&assets[*b], column);
+            match sort {
+                Sort::Descending => order.reverse(),
+                _ => order,
+            }
+        });
+
+        statuses
+    }
+
+    fn load_files(&self, _settings: Settings, files: Vec<PathBuf>) -> Result<(), String> {
+        if files.is_empty() {
+            return Err("No files were selected.".to_string());
+        }
+
+        let assets = self.load_paths(&files).map_err(|error| error.to_string())?;
+
+        if assets.is_empty() {
+            return Err("Nothing to load in the selected files.".to_string());
+        }
+
+        *self.assets.write().unwrap() = assets;
+        *self.search.write().unwrap() = None;
+        *self.filters.write().unwrap() = AssetColumnFilters::default();
+        self.refresh_visible();
+
+        Ok(())
+    }
+
+    fn preview(
+        &self,
+        settings: Settings,
+        controller: Controller,
+        row: usize,
+        raw: bool,
+        request_id: u64,
+    ) {
+        let assets = self.assets.read().unwrap();
+
+        let Some(asset) = self.asset_at(&assets, row) else {
+            return controller.preview_update(request_id, AssetPreview::PreviewError);
+        };
+
+        let preview = if raw {
+            read_location(&asset.location).map(|bytes| AssetPreview::RawFile(asset.name.clone(), bytes))
+        } else {
+            self.preview_asset(asset, &settings)
+        };
+
+        match preview {
+            Ok(preview) => controller.preview_update(request_id, preview),
+            Err(TemplateError::Unsupported(_)) => {
+                controller.preview_update(request_id, AssetPreview::NotSupported)
+            }
+            Err(_) => controller.preview_update(request_id, AssetPreview::PreviewError),
+        }
+    }
+
+    fn export(&self, settings: Settings, controller: Controller, rows: Vec<usize>) {
+        self.export_progress.reset(rows.len());
+        self.export_cancel.reset();
+
+        let assets = self.assets.read().unwrap();
+        let semaphore = AtomicSemaphore::new();
+
+        porter_threads::scope(|scope| {
+            for row in rows {
+                if self.export_cancel.is_cancelled() {
+                    break;
+                }
+
+                let Some(asset) = self.asset_at(&assets, row) else {
+                    self.export_progress.increment();
+                    continue;
+                };
+
+                let lock = semaphore.wait();
+                let controller = controller.clone();
+                let settings = settings.clone();
+
+                scope.spawn(move |_| {
+                    if asset.status.is_available() {
+                        asset.status.set(AssetStatus::EXPORTING);
+                        controller.progress_update(self.export_progress.value());
+
+                        let status = match self.export_asset(asset, &settings) {
+                            Ok(()) => AssetStatus::EXPORTED,
+                            Err(TemplateError::Unsupported(_)) => AssetStatus::NOT_SUPPORTED,
+                            Err(_) => AssetStatus::ERROR,
+                        };
+                        asset.status.set(status);
+                    }
+
+                    self.export_progress.increment();
+                    controller.progress_update(self.export_progress.value());
+                    drop(lock);
+                });
+            }
+        });
+
+        controller.progress_finish();
+    }
+
+    fn export_cancel(&self) {
+        self.export_cancel.signal();
+    }
+}

@@ -1,0 +1,6 @@
+[submodule "crates/porter-lib"]
+	path = crates/porter-lib
+	url = https://github.com/o-Astral-o/porter-lib
+[submodule "crates/tessera-lib"]
+	path = crates/tessera-lib
+	url = https://github.com/o-Astral-o/tessera-lib

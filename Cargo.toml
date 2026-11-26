@@ -1,0 +1,14 @@
+[workspace]
+members = ["crates/bonnie"]
+# The submodules are Cargo workspaces of their own.
+exclude = ["crates/porter-lib", "crates/tessera-lib"]
+resolver = "2"
+
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
