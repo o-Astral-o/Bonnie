@@ -38,3 +38,5 @@ porter-utils = { path = "../porter-lib/crates/porter-utils" }
 
 mimalloc = "0.1.47"
 humantime = "2.2.0"
+
+flate2 = { version = "1.1.2", default-features = false, features = ["rust_backend"] }

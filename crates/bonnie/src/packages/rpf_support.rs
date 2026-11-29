@@ -14,7 +14,7 @@ pub fn load_rpf(path: &Path) -> BonnieResult<Vec<Asset>> {
     match magic {
         // 'RPF9'
         0x39465052 => {
-            load_rpf9(path)?;
+            assets.append(&mut load_rpf9(path)?);
         }
         _ => return Err(BonnieError::Unsupported("Unknown RPF format".to_string())),
     }

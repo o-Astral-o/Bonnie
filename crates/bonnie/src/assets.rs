@@ -31,12 +31,13 @@ pub enum AssetKind {
     Material(MaterialAsset),
     Sound(SoundAsset),
     RawFile(RawFileAsset),
+    Video(VideoAsset),
 }
 
 impl AssetKind {
     /// The label of each kind, indexed by [`AssetKind::index`]; a new kind goes in both.
     pub const TYPE_NAMES: &'static [&'static str] =
-        &["Model", "Image", "Animation", "Material", "Sound", "RawFile"];
+        &["Model", "Image", "Animation", "Material", "Sound", "RawFile", "Video"];
 
     pub fn index(&self) -> usize {
         match self {
@@ -46,6 +47,7 @@ impl AssetKind {
             AssetKind::Material(_) => 3,
             AssetKind::Sound(_) => 4,
             AssetKind::RawFile(_) => 5,
+            AssetKind::Video(_) => 6,
         }
     }
 
@@ -62,6 +64,7 @@ impl AssetKind {
             AssetKind::Material(_) => ASSET_TYPE_MATERIAL,
             AssetKind::Sound(_) => ASSET_TYPE_SOUND,
             AssetKind::RawFile(_) => ASSET_TYPE_RAW_FILE,
+            AssetKind::Video(_) => ASSET_TYPE_VIDEO,
         }
     }
 
@@ -74,6 +77,7 @@ impl AssetKind {
             AssetKind::Material(_) => "Materials",
             AssetKind::Sound(_) => "Sounds",
             AssetKind::RawFile(_) => "RawFiles",
+            AssetKind::Video(_) => "Videos",
         }
     }
 }
@@ -131,10 +135,39 @@ impl SoundAsset {
     }
 }
 
+// Compression methods
+#[derive(Debug, Clone, Default)]
+pub enum CompressionMethod {
+    #[default]
+    None,
+    ZLib,
+}
 #[derive(Debug, Default)]
 pub struct RawFileAsset {
     /// The extension the export is written with.
     pub extension: String,
+    pub decompressed_size: Option<u64>,
+    pub compression: CompressionMethod,
+}
+
+// Video formats
+#[derive(Debug, Clone, Default)]
+pub enum VideoFormat {
+    #[default]
+    None,
+    Bink,
+}
+
+#[derive(Debug, Default)]
+pub struct VideoAsset {
+    /// The extension the export is written with.
+    pub extension: String,
+    pub format: VideoFormat,
+    pub frame_count: u32,
+    pub width: u32,
+    pub height: u32,
+    pub frame_rate: u32,
+    pub frame_denom: u32,
 }
 
 impl Asset {
@@ -150,6 +183,16 @@ impl Asset {
     /// The last path component, for export file names.
     pub fn file_name(&self) -> &str {
         self.name.rsplit(['/', '\\']).next().unwrap_or(&self.name)
+    }
+
+    // Prepare the destination for an export: the folder the asset goes under, and the file name (without extension).
+    pub fn prepare_export_destination(&self, type_dir: &Path) -> BonnieResult<PathBuf> {
+        let file_name = self.file_name().sanitized();
+        if file_name.is_empty() {
+            return Err(BonnieError::invalid("asset has an empty export name"));
+        }
+        fs::create_dir_all(type_dir)?;
+        Ok(type_dir.join(file_name))
     }
 
     /// What the Info column shows.
@@ -176,6 +219,10 @@ impl Asset {
                 sound.channels
             ),
             AssetKind::RawFile(_) => format!("Size: {}", self.location.size.as_human_bytes()),
+            AssetKind::Video(video) => {
+                let length = Duration::from_secs(video.frame_count as u64 / video.frame_rate as u64);
+                format!("Width: {} Height: {} Length: {}s", video.width, video.height, length.as_secs())
+            }
         }
     }
 
@@ -200,6 +247,11 @@ impl Asset {
                 .frame_rate(sound.frame_rate)
                 .frame_count(sound.frame_count)
                 .channels(sound.channels as u32),
+            AssetKind::Video(video) => search
+                .width(video.width)
+                .height(video.height)
+                .frame_rate(video.frame_rate)
+                .frame_count(video.frame_count),
             _ => search,
         }
     }
@@ -229,6 +281,9 @@ impl Asset {
             (AssetKind::Sound(a), AssetKind::Sound(b)) => a.length_ms().cmp(&b.length_ms()),
             (AssetKind::RawFile(_), AssetKind::RawFile(_)) => {
                 self.location.size.cmp(&other.location.size)
+            }
+            (AssetKind::Video(a), AssetKind::Video(b)) => {
+                (a.width * a.height).cmp(&(b.width * b.height))
             }
             _ => self.kind.index().cmp(&other.kind.index()),
         }

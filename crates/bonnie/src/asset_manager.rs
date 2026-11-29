@@ -82,7 +82,7 @@ impl AssetManager {
                     .unwrap_or_default();
 
                 match ext.as_str() {
-                    "rpf" => load_rpf(&path),
+                    "rpf" => Ok(load_rpf(&path)?),
                     _ => Ok(vec![]),
                 }
             })
@@ -101,19 +101,14 @@ impl AssetManager {
         Ok(AssetPreview::RawFile(asset.name.clone(), bytes))
     }
 
-    /// TODO: decode and save the asset in the formats the settings ask for. This copies it out.
     fn export_asset(&self, asset: &Asset, settings: &Settings) -> BonnieResult<()> {
-        let directory = settings
-            .output_directory()
-            .join("Template")
-            .join(asset.kind.export_directory());
-        fs::create_dir_all(&directory)?;
-
-        let bytes = read_location(&asset.location)?;
-        let path = directory.join(asset.file_name()).sanitized();
-        fs::write(path, bytes)?;
-
-        Ok(())
+        // TODO: Per-game export paths
+        let asset_root = settings.output_directory().join("GTA VI");
+        let definition = definition_for(&asset.kind)
+            .ok_or_else(|| BonnieError::unsupported("No exporter for this asset kind yet"))?;
+        let type_dir = asset_root.join(asset.kind.export_directory());
+        let destination = asset.prepare_export_destination(&type_dir)?;
+        (definition.export)(asset, settings, &destination)
     }
 }
 
@@ -140,6 +135,34 @@ fn read_location(location: &Location) -> BonnieResult<Vec<u8>> {
     file.read_exact(&mut bytes)?;
 
     Ok(bytes)
+}
+
+struct AssetDefinition {
+    export: fn(&Asset, &Settings, &Path) -> BonnieResult<()>,
+}
+static VIDEO_DEFINITION: AssetDefinition = AssetDefinition { export: export_video };
+
+fn definition_for(kind: &AssetKind) -> Option<&'static AssetDefinition> {
+    match kind {
+        // TODO: Other asset types
+        AssetKind::Video(_) => Some(&VIDEO_DEFINITION),
+        _ => None,
+    }
+}
+
+fn export_video(asset: &Asset, settings: &Settings, path: &Path) -> BonnieResult<()> {
+    let AssetKind::Video(video) = &asset.kind else {
+        return Err(BonnieError::unsupported("not a video"));
+    };
+    write_raw(asset, settings, &path.with_extension(&video.extension))
+}
+
+fn write_raw(asset: &Asset, settings: &Settings, destination: &Path) -> BonnieResult<()> {
+    if settings.skip_previously_exported() && destination.is_file() {
+        return Ok(());
+    }
+    fs::write(destination, read_location(&asset.location)?)?;
+    Ok(())
 }
 
 impl tessera_app::AssetManager for AssetManager {
