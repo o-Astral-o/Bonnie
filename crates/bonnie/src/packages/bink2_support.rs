@@ -1,0 +1,67 @@
+use std::fs::File;
+use std::path::PathBuf;
+use tessera_app::AssetStatus;
+use crate::assets::{Asset, AssetKind, Location, VideoAsset, VideoFormat};
+use crate::prelude::{BonnieError, BonnieResult, SeekReadExt};
+
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct Bink2Header {
+    pub magic: [u8; 3], // 'KB2'
+    pub revision: u8, // a-z
+    pub size: u32,
+    pub frame_count: u32,
+    pub highest_frame_size: u32,
+    pub frame_count2: u32, // Should always be equal to `frame_count`
+    pub width: u32,
+    pub height: u32,
+    pub frame_rate: u32,
+    pub frame_denom: u32,
+}
+impl Bink2Header {
+    pub fn size(&self) -> u64 {
+        self.size as u64 + 8
+    }
+    pub fn valid(&self, file: &mut File, offset: u64) -> bool {
+        let remaining = file.metadata().unwrap().len() - offset;
+        self.magic == [b'K', b'B', b'2'] && self.revision.is_ascii_lowercase() &&
+            self.size() >= 0x400  && self.size() <= remaining &&
+            self.frame_count == self.frame_count2 &&
+            self.frame_count > 0 && self.frame_count <= 500000 &&
+            self.width  >= 64 && self.width  <= 8192 &&
+            self.height >= 64 && self.height <= 8192 &&
+            self.frame_rate > 0 && self.frame_denom > 0
+    }
+}
+
+pub fn parse_bink2_video(file: &mut File, path: &PathBuf, offset: u64) -> BonnieResult<Asset> {
+    // Read header
+    let header = file.read_struct_at::<Bink2Header>(offset)?;
+
+    // Ensure the data is valid
+    if header.valid(file, offset)
+    {
+        // Push Video asset.
+        Ok(Asset {
+            name: format!("video_{}", offset.to_string()),
+            status: AssetStatus::LOADED,
+            location: Location {
+                path: path.clone(),
+                offset,
+                size: header.size(),
+                decompressed_size: None,
+                chunks: None,
+            },
+            kind: AssetKind::Video(VideoAsset {
+                extension: "bk2".to_string(),
+                format: VideoFormat::Bink,
+                frame_count: header.frame_count,
+                width: header.width,
+                height: header.height,
+                frame_rate: header.frame_rate,
+                frame_denom: header.frame_denom,
+            }),
+        })
+    }
+    else { Err(BonnieError::invalid("Invalid Bink2 data")) }
+}

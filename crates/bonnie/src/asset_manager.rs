@@ -4,6 +4,8 @@
 //! As shipped, loading lists every file under the chosen paths as a raw asset, preview shows its
 //! bytes, and export copies it out. Replace the three `TODO` points with the game's own formats.
 
+use flate2::read::ZlibDecoder;
+use crate::assets::CompressionMethod;
 use crate::prelude::*;
 use crate::prelude::rpf_support::load_rpf;
 
@@ -133,6 +135,39 @@ fn read_location(location: &Location) -> BonnieResult<Vec<u8>> {
 
     let mut bytes = vec![0u8; location.size as usize];
     file.read_exact(&mut bytes)?;
+
+    // match location.compression {
+    //     CompressionMethod::ZLib => {
+    //         let mut decoder = ZlibDecoder::new(bytes.as_slice());
+    //         let mut out = Vec::new();
+    //         decoder.read_to_end(&mut out)?;
+    //         return Ok(out);
+    //     }
+    //     CompressionMethod::None => ()
+    // }
+    if location.chunks.is_some() {
+        let mut out: Vec<u8> = Vec::new();
+
+        let chunks = location.chunks.clone().unwrap();
+        for chunk in chunks {
+            let raw = file.read_array_at::<u8>(location.offset + chunk.offset, chunk.size as usize)?;
+            match chunk.compression {
+                CompressionMethod::ZLib => {
+                    let mut decoder = ZlibDecoder::new(raw.as_slice());
+                    let mut decompressed = Vec::new();
+                    decoder.read_to_end(&mut decompressed)?;
+                    out.extend_from_slice(&decompressed);
+                }
+                CompressionMethod::None => out.extend_from_slice(&raw)
+            }
+        }
+
+        if out.len() != location.decompressed_size.unwrap() as usize {
+            println!("{}: {} != {}", location.path.display(), out.len(), location.decompressed_size.unwrap());
+        }
+
+        return Ok(out);
+    }
 
     Ok(bytes)
 }

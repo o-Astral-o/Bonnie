@@ -36,6 +36,8 @@ porter-texture = { path = "../porter-lib/crates/porter-texture" }
 porter-threads = { path = "../porter-lib/crates/porter-threads" }
 porter-utils = { path = "../porter-lib/crates/porter-utils" }
 
+notorious-lib = { path = "../notorious-lib"}
+
 mimalloc = "0.1.47"
 humantime = "2.2.0"
 

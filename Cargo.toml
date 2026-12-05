@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/bonnie"]
+members = ["crates/bonnie", "crates/notorious-lib"]
 # The submodules are Cargo workspaces of their own.
 exclude = ["crates/porter-lib", "crates/tessera-lib"]
 resolver = "2"

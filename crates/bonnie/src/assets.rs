@@ -12,6 +12,8 @@ pub struct Location {
     pub path: PathBuf,
     pub offset: u64,
     pub size: u64,
+    pub decompressed_size: Option<u64>,
+    pub chunks: Option<Vec<Chunk>>,
 }
 
 #[derive(Debug)]
@@ -32,6 +34,22 @@ pub enum AssetKind {
     Sound(SoundAsset),
     RawFile(RawFileAsset),
     Video(VideoAsset),
+}
+
+// RPF asset types TODO: Replace AssketKind with this and create `..Asset` structs
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AssetType {
+    #[default]
+    Unknown,
+    // ResourceEntry
+    Drawable, Fragment, DrawableDict, TextureDict, Bounds, BVH,
+    ClipDict, ParticleFX, MapData, MapTypes, CutsceneAnim, Navmesh,
+    AnimScene, SecondaryMotion, Script, Gestures, TextTable,
+    // BinaryEntry
+    Archive, XML, RBF, ShaderCache, PSO, GFX, DDS, PNG, MoveNetwork, PAMH, AWC, Bink,
+}
+impl AssetType {
+    
 }
 
 impl AssetKind {
@@ -136,18 +154,23 @@ impl SoundAsset {
 }
 
 // Compression methods
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Copy)]
 pub enum CompressionMethod {
     #[default]
     None,
     ZLib,
 }
+#[derive(Debug, Clone, Copy)]
+pub struct Chunk {
+    pub compression: CompressionMethod,
+    pub offset: u64,
+    pub size: u32,
+    pub out: u64,
+}
 #[derive(Debug, Default)]
 pub struct RawFileAsset {
     /// The extension the export is written with.
     pub extension: String,
-    pub decompressed_size: Option<u64>,
-    pub compression: CompressionMethod,
 }
 
 // Video formats
