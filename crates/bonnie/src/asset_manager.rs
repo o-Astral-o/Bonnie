@@ -5,7 +5,7 @@
 //! bytes, and export copies it out. Replace the three `TODO` points with the game's own formats.
 
 use flate2::read::ZlibDecoder;
-use crate::assets::CompressionMethod;
+use crate::asset::CompressionMethod;
 use crate::prelude::*;
 use crate::prelude::rpf_support::load_rpf;
 
@@ -108,8 +108,7 @@ impl AssetManager {
         let asset_root = settings.output_directory().join("GTA VI");
         let definition = definition_for(&asset.kind)
             .ok_or_else(|| BonnieError::unsupported("No exporter for this asset kind yet"))?;
-        let type_dir = asset_root.join(asset.kind.export_directory());
-        let destination = asset.prepare_export_destination(&type_dir)?;
+        let destination = asset.prepare_export_destination(&asset_root)?;
         (definition.export)(asset, settings, &destination)
     }
 }
@@ -131,65 +130,34 @@ fn collect_files(path: &Path, output: &mut Vec<PathBuf>) -> BonnieResult<()> {
 /// The bytes an asset's location points at.
 fn read_location(location: &Location) -> BonnieResult<Vec<u8>> {
     let mut file = File::open(&location.path)?;
-    file.seek(SeekFrom::Start(location.offset))?;
 
-    let mut bytes = vec![0u8; location.size as usize];
-    file.read_exact(&mut bytes)?;
+    let Some(chunks) = &location.chunks else {
+        return Ok(file.read_array_at::<u8>(location.offset, location.size as usize)?);
+    };
 
-    // match location.compression {
-    //     CompressionMethod::ZLib => {
-    //         let mut decoder = ZlibDecoder::new(bytes.as_slice());
-    //         let mut out = Vec::new();
-    //         decoder.read_to_end(&mut out)?;
-    //         return Ok(out);
-    //     }
-    //     CompressionMethod::None => ()
-    // }
-    if location.chunks.is_some() {
-        let mut out: Vec<u8> = Vec::new();
-
-        let chunks = location.chunks.clone().unwrap();
-        for chunk in chunks {
-            let raw = file.read_array_at::<u8>(location.offset + chunk.offset, chunk.size as usize)?;
-            match chunk.compression {
-                CompressionMethod::ZLib => {
-                    let mut decoder = ZlibDecoder::new(raw.as_slice());
-                    let mut decompressed = Vec::new();
-                    decoder.read_to_end(&mut decompressed)?;
-                    out.extend_from_slice(&decompressed);
-                }
-                CompressionMethod::None => out.extend_from_slice(&raw)
-            }
+    let mut out = Vec::with_capacity(location.decompressed_size.unwrap_or(0) as usize);
+    for chunk in chunks {
+        let raw = file.read_array_at::<u8>(location.offset + chunk.offset, chunk.size as usize)?;
+        match chunk.compression {
+            CompressionMethod::ZLib => { ZlibDecoder::new(raw.as_slice()).read_to_end(&mut out)?; }
+            CompressionMethod::None => out.extend_from_slice(&raw),
         }
-
-        if out.len() != location.decompressed_size.unwrap() as usize {
-            println!("{}: {} != {}", location.path.display(), out.len(), location.decompressed_size.unwrap());
-        }
-
-        return Ok(out);
     }
-
-    Ok(bytes)
+    Ok(out)
 }
 
 struct AssetDefinition {
     export: fn(&Asset, &Settings, &Path) -> BonnieResult<()>,
 }
-static VIDEO_DEFINITION: AssetDefinition = AssetDefinition { export: export_video };
+static RAW_DEFINITION: AssetDefinition = AssetDefinition {
+    export: write_raw
+};
 
 fn definition_for(kind: &AssetKind) -> Option<&'static AssetDefinition> {
     match kind {
         // TODO: Other asset types
-        AssetKind::Video(_) => Some(&VIDEO_DEFINITION),
-        _ => None,
+        _ => Some(&RAW_DEFINITION),
     }
-}
-
-fn export_video(asset: &Asset, settings: &Settings, path: &Path) -> BonnieResult<()> {
-    let AssetKind::Video(video) = &asset.kind else {
-        return Err(BonnieError::unsupported("not a video"));
-    };
-    write_raw(asset, settings, &path.with_extension(&video.extension))
 }
 
 fn write_raw(asset: &Asset, settings: &Settings, destination: &Path) -> BonnieResult<()> {

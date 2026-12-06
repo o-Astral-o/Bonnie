@@ -8,6 +8,8 @@ mod assets;
 pub mod prelude;
 mod utility;
 mod packages;
+pub mod asset;
+pub mod name_db_manager;
 
 use asset_manager::AssetManager;
 use mimalloc::MiMalloc;
@@ -23,7 +25,7 @@ fn main() {
         .name("Bonnie")
         .description("Asset extractor for RAGE (Rockstar Advanced Game Engine)")
         .default_columns()
-        .asset_type_filter_options(assets::AssetKind::TYPE_NAMES.iter().copied())
+        .asset_type_filter_options(asset::AssetKind::TYPE_NAMES.iter().copied())
         .file_filter("RAGE Package Files (*.rpf)", vec!["rpf"])
         .file_filter("All files (*.*)", vec!["*"])
         .run();

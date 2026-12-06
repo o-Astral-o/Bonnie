@@ -3,8 +3,11 @@ use crate::prelude::*;
 use flate2::read::ZlibDecoder;
 use flate2::read::DeflateDecoder;
 use notorious_lib::Notorious;
-use crate::assets::{AssetType, Chunk, CompressionMethod};
-use crate::packages::bink2_support::{parse_bink2_video};
+use crate::asset::{Chunk, CompressionMethod};
+use crate::assets::bink::{parse_bink2_video};
+use crate::name_db_manager::NameDBPackageType::RAGE9;
+use crate::name_db_manager::resolve_name;
+use crate::prelude::rpf_support::AssetType;
 
 pub struct Alignment;
 
@@ -140,7 +143,8 @@ pub struct ResourceEntry {
     pub stored_blocks: u32,
     pub offset_blocks: u32,
     pub code: u8,
-    pad: [u8; 3]
+    pub comp_type: u8,
+    pad: [u8; 2]
 }
 impl ResourceEntry {
     pub fn file_offset(&self) -> u64 { self.offset_blocks as u64 * 16 }
@@ -191,14 +195,13 @@ pub fn load_rpf9(path: &Path) -> BonnieResult<RPFData> {
 
     // Create assets from gathered entries
     for entry in entries.iter_mut() {
+        // Resolve name from hash TODO: different prefix per asset type?
+        let name = resolve_name("asset", &RAGE9, entry.name_hash.unwrap());
+
         // Create assets for known types
         match entry.asset_type {
-            AssetType::Archive => {
-                parse_rpf9_archive(&mut data, entry.file_offset.unwrap())?;
-                continue;
-            }
             AssetType::Bink if entry.chunks.is_none() => {
-                data.assets.push(parse_bink2_video(&mut data.file, &data.path, entry.file_offset.unwrap())?);
+                data.assets.push(parse_bink2_video(&mut data.file, &data.path, entry.file_offset.unwrap(), name)?);
                 continue;
             }
             _ => {}
@@ -208,7 +211,7 @@ pub fn load_rpf9(path: &Path) -> BonnieResult<RPFData> {
         let extension = entry.asset_type.extension();
         let kind = entry.asset_type.kind(extension.to_string());
         data.assets.push( Asset {
-            name: format!("asset_{}", entry.file_offset.unwrap()),
+            name,
             status: AssetStatus::LOADED,
             location: Location {
                 path: data.path.clone(),
@@ -297,18 +300,19 @@ pub fn parse_rpf9_archive(data: &mut RPFData, offset: u64) -> BonnieResult<Vec<T
 
         // Parse binary or resource entry (Should be either/or)
         if let Some(be) = read_cell::<BinaryEntry>(&mut reader, toc_data.index_width, binary, i as u64)? {
-            entry.file_offset = Some(be.file_offset());
+            entry.file_offset = Some(offset + be.file_offset());
             entry.stored_size = Some(be.stored_size());
             entry.uncompressed_size = Some(be.uncompressed_size());
             entry.ext_id = Some(be.ext_id());
             entry.comp_type = Some(be.comp_type());
         }
         if let Some(re) = read_cell::<ResourceEntry>(&mut reader, toc_data.index_width, resource, i as u64)? {
-            entry.file_offset = Some(re.file_offset());
+            entry.file_offset = Some(offset + re.file_offset());
             entry.stored_size = Some(re.stored_size());
             entry.uncompressed_size = Some(re.virtual_size() + re.physical_size());
             entry.virtual_size = Some(re.virtual_size());
             entry.resource_code = Some(re.code);
+            entry.comp_type = Some(re.comp_type);
         }
 
         // Parse chunk data if present
@@ -324,18 +328,17 @@ pub fn parse_rpf9_archive(data: &mut RPFData, offset: u64) -> BonnieResult<Vec<T
 
         // Ensure we have a valid offset (Some don't for some reason) TODO: Investigate
         if entry.file_offset.is_none() { continue; }
-        let entry_offset = offset + entry.file_offset.unwrap();
 
         // Classify asset type
         let head = match entry.resource_code.is_none() && !entry.encrypted {
-            true => Some(read_head(&mut data.file, entry_offset, &entry)?),
+            true => Some(read_head(&mut data.file, entry.file_offset.unwrap(), &entry)?),
             false => None,
         };
         entry.asset_type = classify(&entry, head.as_deref());
 
         // If child-archive, traverse & exclude entry
         if entry.asset_type == AssetType::Archive {
-            entries.append(&mut parse_rpf9_archive(data, entry_offset)?);
+            entries.append(&mut parse_rpf9_archive(data, entry.file_offset.unwrap())?);
             continue;
         }
 
@@ -401,7 +404,7 @@ fn parse_chunks(format: u8, records: &[u64], base: u64) -> BonnieResult<Vec<Chun
                 (at, span - ((r >> 58) & 0xF), (r & 0xFFFF_FFFF) * 16, r >> 62) }
             4 => { let span = (r >> 24) & 0xFF_FFFF; let at = next; next += span;
                 (at, span - ((r >> 52) & 0xF), r & 0xFF_FFFF, r >> 56) }
-            3 => (((r >> 32) & 0xFFF_FFFF) * 16, 0x10000 - ((r >> 16) & 0xFFFF), 0x10000 - (r & 0xFFFF), r >> 60),
+            3 => (base + ((r >> 32) & 0xFFF_FFFF) * 16, 0x10000 - ((r >> 16) & 0xFFFF), 0x10000 - (r & 0xFFFF), r >> 60),
             _ => return Err(BonnieError::unsupported(format!("chunk table format {format}"))),
         };
 

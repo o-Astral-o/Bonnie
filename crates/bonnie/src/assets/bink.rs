@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::path::PathBuf;
 use tessera_app::AssetStatus;
-use crate::assets::{Asset, AssetKind, Location, VideoAsset, VideoFormat};
+use crate::asset::{Asset, AssetKind, Location};
 use crate::prelude::{BonnieError, BonnieResult, SeekReadExt};
 
 #[repr(C, packed)]
@@ -34,7 +34,17 @@ impl Bink2Header {
     }
 }
 
-pub fn parse_bink2_video(file: &mut File, path: &PathBuf, offset: u64) -> BonnieResult<Asset> {
+#[derive(Debug, Default)]
+pub struct BinkAsset {
+    pub extension: String,
+    pub frame_count: u32,
+    pub width: u32,
+    pub height: u32,
+    pub frame_rate: u32,
+    pub frame_denom: u32,
+}
+
+pub fn parse_bink2_video(file: &mut File, path: &PathBuf, offset: u64, name: String) -> BonnieResult<Asset> {
     // Read header
     let header = file.read_struct_at::<Bink2Header>(offset)?;
 
@@ -43,7 +53,7 @@ pub fn parse_bink2_video(file: &mut File, path: &PathBuf, offset: u64) -> Bonnie
     {
         // Push Video asset.
         Ok(Asset {
-            name: format!("video_{}", offset.to_string()),
+            name,
             status: AssetStatus::LOADED,
             location: Location {
                 path: path.clone(),
@@ -52,9 +62,8 @@ pub fn parse_bink2_video(file: &mut File, path: &PathBuf, offset: u64) -> Bonnie
                 decompressed_size: None,
                 chunks: None,
             },
-            kind: AssetKind::Video(VideoAsset {
+            kind: AssetKind::Bink(BinkAsset {
                 extension: "bk2".to_string(),
-                format: VideoFormat::Bink,
                 frame_count: header.frame_count,
                 width: header.width,
                 height: header.height,

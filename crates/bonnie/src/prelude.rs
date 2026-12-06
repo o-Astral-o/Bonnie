@@ -2,10 +2,7 @@
 #![allow(unused_imports)]
 
 pub use crate::{
-    assets::{
-        AnimationAsset, Asset, AssetKind, ImageAsset, Location, MaterialAsset, ModelAsset,
-        RawFileAsset, SoundAsset,
-    },
+    asset::*,
     packages::{
         rpf_support,
         rpf9::{
