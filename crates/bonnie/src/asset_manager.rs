@@ -6,6 +6,8 @@
 
 use flate2::read::ZlibDecoder;
 use crate::asset::CompressionMethod;
+use crate::assets::drawable::{translate_drawable, DRAWABLE_DEFINITION};
+use crate::assets::drawable_dict::{translate_drawable_dict, DRAWABLE_DICT_DEFINITION};
 use crate::prelude::*;
 use crate::prelude::rpf_support::load_rpf;
 
@@ -98,9 +100,26 @@ impl AssetManager {
 
     /// TODO: decode the asset for the preview pane. This shows the raw bytes.
     fn preview_asset(&self, asset: &Asset, _settings: &Settings) -> BonnieResult<AssetPreview> {
-        let bytes = read_location(&asset.location)?;
+        let preview = match &asset.kind {
+            AssetKind::Drawable(_) => {
+                let mut reader = asset.location.create_reader()?;
+                let virt = asset.location.virtual_size.unwrap();
+                let (name, model) = translate_drawable(&mut reader, virt, 0)?;
+                AssetPreview::Model(name, model, vec![])
+            }
+            AssetKind::DrawableDict(_) => {
+                let mut previews: Vec<AssetPreview> = vec![];
+                for (name, model) in translate_drawable_dict(asset)? {
+                    previews.push(AssetPreview::Model(name.clone(), model.clone(), vec![]))
+                }
+                AssetPreview::List(previews)
+            }
+            _ => {
+                AssetPreview::RawFile(asset.name.clone(), read_location(&asset.location)?)
+            }
+        };
 
-        Ok(AssetPreview::RawFile(asset.name.clone(), bytes))
+        Ok(preview)
     }
 
     fn export_asset(&self, asset: &Asset, settings: &Settings) -> BonnieResult<()> {
@@ -146,8 +165,8 @@ fn read_location(location: &Location) -> BonnieResult<Vec<u8>> {
     Ok(out)
 }
 
-struct AssetDefinition {
-    export: fn(&Asset, &Settings, &Path) -> BonnieResult<()>,
+pub struct AssetDefinition {
+    pub export: fn(&Asset, &Settings, &Path) -> BonnieResult<()>,
 }
 static RAW_DEFINITION: AssetDefinition = AssetDefinition {
     export: write_raw
@@ -155,16 +174,26 @@ static RAW_DEFINITION: AssetDefinition = AssetDefinition {
 
 fn definition_for(kind: &AssetKind) -> Option<&'static AssetDefinition> {
     match kind {
-        // TODO: Other asset types
+        AssetKind::Drawable(_) => Some(&DRAWABLE_DEFINITION),
+        AssetKind::DrawableDict(_) => Some(&DRAWABLE_DICT_DEFINITION),
         _ => Some(&RAW_DEFINITION),
     }
 }
 
-fn write_raw(asset: &Asset, settings: &Settings, destination: &Path) -> BonnieResult<()> {
+pub fn write_raw(asset: &Asset, settings: &Settings, destination: &Path) -> BonnieResult<()> {
     if settings.skip_previously_exported() && destination.is_file() {
         return Ok(());
     }
     fs::write(destination, read_location(&asset.location)?)?;
+    Ok(())
+}
+
+pub fn write_model(model: &Model, settings: &Settings, destination: &Path) -> BonnieResult<()> {
+    // Write each format from user settings
+    let formats = settings.model_file_types();
+    for format in formats {
+        model.save(destination, format)?;
+    }
     Ok(())
 }
 

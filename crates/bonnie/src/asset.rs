@@ -1,8 +1,11 @@
 //! What the asset table shows: one [`Asset`] per row, with the per-kind details the Info column
 //! and search read.
 
+use flate2::read::{ZlibDecoder};
 use porter_utils::AsHumanBytes;
 use crate::assets::bink::{BinkAsset};
+use crate::assets::drawable::DrawableAsset;
+use crate::assets::drawable_dict::DrawableDictAsset;
 use crate::packages::rpf_support::AssetType;
 use crate::prelude::*;
 
@@ -15,6 +18,35 @@ pub struct Location {
     pub size: u64,
     pub decompressed_size: Option<u64>,
     pub chunks: Option<Vec<Chunk>>,
+    pub virtual_size: Option<u64>,
+}
+impl Location {
+    // Creates a reader, decompressing if necessary.
+    pub fn create_reader(&self) -> BonnieResult<Cursor<Vec<u8>>> {
+        let mut file = File::open(&self.path)?;
+        let mut buffer = Vec::with_capacity(self.decompressed_size.unwrap() as usize);
+        for chunk in self.chunks.as_ref().unwrap() {
+            let raw = file.read_array_at::<u8>(self.offset + chunk.offset, chunk.size as usize)?;
+            match chunk.compression {
+                CompressionMethod::ZLib => { ZlibDecoder::new(raw.as_slice()).read_to_end(&mut buffer)?; }
+                CompressionMethod::None => buffer.extend_from_slice(&raw),
+            }
+        }
+        Ok(Cursor::new(buffer))
+    }
+    // Creates a virtual reader from the asset's file offset, decompressing if necessary.
+    pub fn create_virtual_reader(&self) -> BonnieResult<Cursor<Vec<u8>>> {
+        let mut file = File::open(&self.path)?;
+        let mut buffer = Vec::with_capacity(self.virtual_size.unwrap() as usize);
+        for chunk in self.chunks.as_ref().unwrap() {
+            let raw = file.read_array_at::<u8>(self.offset + chunk.offset, chunk.size as usize)?;
+            match chunk.compression {
+                CompressionMethod::ZLib => { ZlibDecoder::new(raw.as_slice()).read_to_end(&mut buffer)?; }
+                CompressionMethod::None => buffer.extend_from_slice(&raw),
+            }
+        }
+        Ok(Cursor::new(buffer))
+    }
 }
 
 #[derive(Debug)]
@@ -29,9 +61,9 @@ pub struct Asset {
 #[derive(Debug)]
 pub enum AssetKind {
     Unknown(RawFileAsset),
-    Drawable(RawFileAsset),
+    Drawable(DrawableAsset),
     Fragment(RawFileAsset),
-    DrawableDict(RawFileAsset),
+    DrawableDict(DrawableDictAsset),
     TextureDict(RawFileAsset),
     Bounds(RawFileAsset),
     BVH(RawFileAsset),
@@ -213,7 +245,6 @@ impl Asset {
 
     // Prepare the destination for an export: the folder the asset goes under, and the file name (without extension).
     pub fn prepare_export_destination(&self, type_dir: &Path) -> BonnieResult<PathBuf> {
-        // let file_name = &self.name.replace("/", "\\"); // let file_name = self.file_name().sanitized();
         let file_name = self.file_name().sanitized();
 
         if file_name.is_empty() {
@@ -221,12 +252,10 @@ impl Asset {
         }
 
         let parent = Path::new(&self.name).parent().unwrap();
-        let poo = type_dir.join(parent);
-        let piss = poo.join(file_name);
+        let dest = type_dir.join(parent).join(file_name);
+        fs::create_dir_all(&dest)?;
 
-        fs::create_dir_all(poo)?;
-
-        Ok(piss)
+        Ok(dest)
     }
 
     /// What the Info column shows.
@@ -255,6 +284,12 @@ impl Asset {
             AssetKind::Bink(video) => {
                 let length = Duration::from_secs(video.frame_count as u64 / video.frame_rate as u64);
                 format!("Width: {} Height: {} Length: {}s", video.width, video.height, length.as_secs())
+            }
+            AssetKind::Drawable(d) => {
+                format!("LODs: {}", d.num_lods)
+            }
+            AssetKind::DrawableDict(dd) => {
+                format!("Drawables: {}", dd.drawable_count)
             }
             _ => format!("Size: {}", self.location.size.as_human_bytes()),
         }

@@ -4,7 +4,9 @@ use flate2::read::ZlibDecoder;
 use flate2::read::DeflateDecoder;
 use notorious_lib::Notorious;
 use crate::asset::{Chunk, CompressionMethod};
-use crate::assets::bink::{parse_bink2_video};
+use crate::assets::bink::bink2_asset;
+use crate::assets::drawable::drawable_asset;
+use crate::assets::drawable_dict::{drawable_dict_asset};
 use crate::name_db_manager::NameDBPackageType::RAGE9;
 use crate::name_db_manager::resolve_name;
 use crate::prelude::rpf_support::AssetType;
@@ -179,6 +181,20 @@ pub struct TOCEntry {
     pub encrypted: bool,
     pub asset_type: AssetType,
 }
+impl TOCEntry {
+    // Creates a virtual reader from the entry offset, decompressing if necessary.
+    pub fn create_virtual_reader(&self, file: &mut File) -> BonnieResult<Cursor<Vec<u8>>> {
+        let mut buffer = Vec::with_capacity(self.virtual_size.unwrap() as usize);
+        for chunk in self.chunks.as_ref().unwrap() {
+            let raw = file.read_array_at::<u8>(self.file_offset.unwrap() + chunk.offset, chunk.size as usize)?;
+            match chunk.compression {
+                CompressionMethod::ZLib => { ZlibDecoder::new(raw.as_slice()).read_to_end(&mut buffer)?; }
+                CompressionMethod::None => buffer.extend_from_slice(&raw),
+            }
+        }
+        Ok(Cursor::new(buffer))
+    }
+}
 
 // Parse RPF9 file
 pub fn load_rpf9(path: &Path) -> BonnieResult<RPFData> {
@@ -200,8 +216,16 @@ pub fn load_rpf9(path: &Path) -> BonnieResult<RPFData> {
 
         // Create assets for known types
         match entry.asset_type {
-            AssetType::Bink if entry.chunks.is_none() => {
-                data.assets.push(parse_bink2_video(&mut data.file, &data.path, entry.file_offset.unwrap(), name)?);
+            AssetType::Drawable => {
+                data.assets.push(drawable_asset(&mut data.file, path, name, entry)?);
+                continue;
+            }
+            AssetType::DrawableDict => {
+                data.assets.push(drawable_dict_asset(&mut data.file, path, name, entry)?);
+                continue;
+            }
+            AssetType::Bink => {
+                data.assets.push(bink2_asset(&mut data.file, path, name, entry)?);
                 continue;
             }
             _ => {}
@@ -209,18 +233,18 @@ pub fn load_rpf9(path: &Path) -> BonnieResult<RPFData> {
 
         // Else, push as raw file asset for now
         let extension = entry.asset_type.extension();
-        let kind = entry.asset_type.kind(extension.to_string());
-        data.assets.push( Asset {
-            name,
+        data.assets.push(Asset {
+            name: name.clone(),
             status: AssetStatus::LOADED,
             location: Location {
-                path: data.path.clone(),
+                path: path.to_path_buf(),
                 offset: entry.file_offset.unwrap(),
                 size: entry.stored_size.unwrap(),
-                decompressed_size: Some(entry.uncompressed_size.unwrap()),
+                decompressed_size: entry.uncompressed_size,
                 chunks: entry.chunks.clone(),
+                virtual_size: entry.virtual_size
             },
-            kind,
+            kind: entry.asset_type.kind(extension),
         });
     }
 
@@ -350,7 +374,7 @@ pub fn parse_rpf9_archive(data: &mut RPFData, offset: u64) -> BonnieResult<Vec<T
 }
 
 // Read first 256 bytes of entry with compression accounted for (Used for asset type identification)
-fn read_head(file: &mut File, at: u64, entry: &TOCEntry) -> BonnieResult<Vec<u8>> {
+pub fn read_head(file: &mut File, at: u64, entry: &TOCEntry) -> BonnieResult<Vec<u8>> {
     let mut head = Vec::new();
     let stored = entry.stored_size.unwrap_or(0);
     match (&entry.chunks, entry.comp_type) {

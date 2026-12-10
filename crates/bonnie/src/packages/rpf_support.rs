@@ -33,7 +33,8 @@ impl AssetType {
         MAGIC.iter().find(|(m, _)| h.starts_with(m)).map_or(AssetType::Unknown, |&(_, t)| t)
     }
 
-    pub fn extension(self) -> &'static str {
+    pub fn extension(self) -> String {
+        let ext =
         match self {
             AssetType::Drawable => "zdr",
             AssetType::Fragment => "zft",
@@ -51,40 +52,41 @@ impl AssetType {
             AssetType::AWC => "awc",
             AssetType::Bink => "bk2",
             _ => "bin",
-        }
+        };
+        ext.to_string()
     }
 
     // Pair AssetType with AssetKind TODO: Replace AssetKind in favor of AssetType
     pub fn kind(self, extension: String) -> AssetKind {
         match self {
             AssetType::Drawable => AssetKind::Drawable(Default::default()),
-            AssetType::Fragment => AssetKind::Fragment(Default::default()),
+            AssetType::Fragment => AssetKind::Fragment(RawFileAsset { extension }),
             AssetType::DrawableDict => AssetKind::DrawableDict(Default::default()),
-            AssetType::TextureDict => AssetKind::TextureDict(Default::default()),
-            AssetType::Bounds => AssetKind::Bounds(Default::default()),
-            AssetType::BVH => AssetKind::BVH(Default::default()),
-            AssetType::ClipDict => AssetKind::ClipDict(Default::default()),
-            AssetType::ParticleFX => AssetKind::ParticleFX(Default::default()),
-            AssetType::MapData => AssetKind::MapData(Default::default()),
-            AssetType::MapTypes => AssetKind::MapTypes(Default::default()),
-            AssetType::CutsceneAnim => AssetKind::CutsceneAnim(Default::default()),
-            AssetType::Navmesh => AssetKind::Navmesh(Default::default()),
-            AssetType::AnimScene => AssetKind::AnimScene(Default::default()),
-            AssetType::SecondaryMotion => AssetKind::SecondaryMotion(Default::default()),
-            AssetType::Script => AssetKind::Script(Default::default()),
-            AssetType::Gestures => AssetKind::Gestures(Default::default()),
-            AssetType::TextTable => AssetKind::TextTable(Default::default()),
-            AssetType::Archive => AssetKind::Archive(Default::default()),
-            AssetType::XML => AssetKind::XML(Default::default()),
-            AssetType::RBF => AssetKind::RBF(Default::default()),
-            AssetType::ShaderCache => AssetKind::ShaderCache(Default::default()),
-            AssetType::PSO => AssetKind::PSO(Default::default()),
-            AssetType::GFX => AssetKind::GFX(Default::default()),
-            AssetType::DDS => AssetKind::DDS(Default::default()),
-            AssetType::PNG => AssetKind::PNG(Default::default()),
-            AssetType::MoveNetwork => AssetKind::MoveNetwork(Default::default()),
-            AssetType::PAMH => AssetKind::PAMH(Default::default()),
-            AssetType::AWC => AssetKind::AWC(Default::default()),
+            AssetType::TextureDict => AssetKind::TextureDict(RawFileAsset { extension }),
+            AssetType::Bounds => AssetKind::Bounds(RawFileAsset { extension }),
+            AssetType::BVH => AssetKind::BVH(RawFileAsset { extension }),
+            AssetType::ClipDict => AssetKind::ClipDict(RawFileAsset { extension }),
+            AssetType::ParticleFX => AssetKind::ParticleFX(RawFileAsset { extension }),
+            AssetType::MapData => AssetKind::MapData(RawFileAsset { extension }),
+            AssetType::MapTypes => AssetKind::MapTypes(RawFileAsset { extension }),
+            AssetType::CutsceneAnim => AssetKind::CutsceneAnim(RawFileAsset { extension }),
+            AssetType::Navmesh => AssetKind::Navmesh(RawFileAsset { extension }),
+            AssetType::AnimScene => AssetKind::AnimScene(RawFileAsset { extension }),
+            AssetType::SecondaryMotion => AssetKind::SecondaryMotion(RawFileAsset { extension }),
+            AssetType::Script => AssetKind::Script(RawFileAsset { extension }),
+            AssetType::Gestures => AssetKind::Gestures(RawFileAsset { extension }),
+            AssetType::TextTable => AssetKind::TextTable(RawFileAsset { extension }),
+            AssetType::Archive => AssetKind::Archive(RawFileAsset { extension }),
+            AssetType::XML => AssetKind::XML(RawFileAsset { extension }),
+            AssetType::RBF => AssetKind::RBF(RawFileAsset { extension }),
+            AssetType::ShaderCache => AssetKind::ShaderCache(RawFileAsset { extension }),
+            AssetType::PSO => AssetKind::PSO(RawFileAsset { extension }),
+            AssetType::GFX => AssetKind::GFX(RawFileAsset { extension }),
+            AssetType::DDS => AssetKind::DDS(RawFileAsset { extension }),
+            AssetType::PNG => AssetKind::PNG(RawFileAsset { extension }),
+            AssetType::MoveNetwork => AssetKind::MoveNetwork(RawFileAsset { extension }),
+            AssetType::PAMH => AssetKind::PAMH(RawFileAsset { extension }),
+            AssetType::AWC => AssetKind::AWC(RawFileAsset { extension }),
             AssetType::Bink => AssetKind::Bink(Default::default()),
             _ => AssetKind::Unknown(RawFileAsset { extension }),
         }

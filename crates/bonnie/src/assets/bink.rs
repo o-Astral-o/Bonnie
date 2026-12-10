@@ -1,8 +1,18 @@
 use std::fs::File;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tessera_app::AssetStatus;
 use crate::asset::{Asset, AssetKind, Location};
 use crate::prelude::{BonnieError, BonnieResult, SeekReadExt};
+use crate::prelude::rpf9_support::TOCEntry;
+
+#[derive(Debug, Default)]
+pub struct BinkAsset {
+    pub frame_count: u32,
+    pub width: u32,
+    pub height: u32,
+    pub frame_rate: u32,
+    pub frame_denom: u32,
+}
 
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
@@ -34,36 +44,26 @@ impl Bink2Header {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct BinkAsset {
-    pub extension: String,
-    pub frame_count: u32,
-    pub width: u32,
-    pub height: u32,
-    pub frame_rate: u32,
-    pub frame_denom: u32,
-}
-
-pub fn parse_bink2_video(file: &mut File, path: &PathBuf, offset: u64, name: String) -> BonnieResult<Asset> {
+pub fn bink2_asset(file: &mut File, path: &Path, name: String, entry: &mut TOCEntry) -> BonnieResult<Asset> {
     // Read header
-    let header = file.read_struct_at::<Bink2Header>(offset)?;
+    let header = file.read_struct_at::<Bink2Header>(entry.file_offset.unwrap())?;
 
     // Ensure the data is valid
-    if header.valid(file, offset)
+    if header.valid(file, entry.file_offset.unwrap())
     {
         // Push Video asset.
         Ok(Asset {
             name,
             status: AssetStatus::LOADED,
             location: Location {
-                path: path.clone(),
-                offset,
+                path: PathBuf::from(path),
+                offset: entry.file_offset.unwrap(),
                 size: header.size(),
                 decompressed_size: None,
                 chunks: None,
+                virtual_size: None,
             },
             kind: AssetKind::Bink(BinkAsset {
-                extension: "bk2".to_string(),
                 frame_count: header.frame_count,
                 width: header.width,
                 height: header.height,
