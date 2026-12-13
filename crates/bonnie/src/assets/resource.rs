@@ -35,6 +35,11 @@ pub fn read_struct_at<T: Copy + 'static>(reader: &mut Cursor<Vec<u8>>, virt: u64
     Ok(reader.read_struct_at::<T>(pos)?)
 }
 
+pub fn read_array_at<T: Copy + 'static>(reader: &mut Cursor<Vec<u8>>, virt: u64, ptr: u64, count: usize) -> BonnieResult<Vec<T>> {
+    let pos = resolve_offset(reader, virt, ptr)?;
+    Ok(reader.read_array_at::<T>(pos, count)?)
+}
+
 pub fn resolve_offset(reader: &mut Cursor<Vec<u8>>, virt: u64, ptr: u64) -> BonnieResult<u64> {
     let off = ptr & 0x0FFF_FFFF;
     let phys = reader.get_ref().len() as u64 - virt;

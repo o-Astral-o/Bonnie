@@ -8,8 +8,10 @@ use flate2::read::ZlibDecoder;
 use crate::asset::CompressionMethod;
 use crate::assets::drawable::{translate_drawable, DRAWABLE_DEFINITION};
 use crate::assets::drawable_dict::{translate_drawable_dict, DRAWABLE_DICT_DEFINITION};
+use crate::assets::image::translate_image;
 use crate::prelude::*;
-use crate::prelude::rpf_support::load_rpf;
+use crate::packages::rpf::rpf_support::load_rpf;
+use crate::prelude::ttpf_support::load_ttpf;
 
 pub struct AssetManager {
     /// Everything loaded, in load order.
@@ -87,6 +89,7 @@ impl AssetManager {
 
                 match ext.as_str() {
                     "rpf" => Ok(load_rpf(&path)?),
+                    "ttpf" => Ok(load_ttpf(&path)?),
                     _ => Ok(vec![]),
                 }
             })
@@ -113,6 +116,9 @@ impl AssetManager {
                     previews.push(AssetPreview::Model(name.clone(), model.clone(), vec![]))
                 }
                 AssetPreview::List(previews)
+            }
+            AssetKind::Image(_) => {
+                AssetPreview::Image(asset.name.clone(), translate_image(asset)?)
             }
             _ => {
                 AssetPreview::RawFile(asset.name.clone(), read_location(&asset.location)?)

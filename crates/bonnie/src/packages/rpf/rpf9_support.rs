@@ -8,8 +8,8 @@ use crate::assets::bink::bink2_asset;
 use crate::assets::drawable::drawable_asset;
 use crate::assets::drawable_dict::{drawable_dict_asset};
 use crate::name_db_manager::NameDBPackageType::RAGE9;
-use crate::name_db_manager::resolve_name;
-use crate::prelude::rpf_support::AssetType;
+use crate::name_db_manager::resolve_name64;
+use crate::packages::rpf::rpf_support::AssetType;
 
 pub struct Alignment;
 
@@ -212,7 +212,7 @@ pub fn load_rpf9(path: &Path) -> BonnieResult<RPFData> {
     // Create assets from gathered entries
     for entry in entries.iter_mut() {
         // Resolve name from hash TODO: different prefix per asset type?
-        let name = resolve_name("asset", &RAGE9, entry.name_hash.unwrap());
+        let name = resolve_name64("asset", &RAGE9, entry.name_hash.unwrap());
 
         // Create assets for known types
         match entry.asset_type {
@@ -232,20 +232,20 @@ pub fn load_rpf9(path: &Path) -> BonnieResult<RPFData> {
         }
 
         // Else, push as raw file asset for now
-        let extension = entry.asset_type.extension();
-        data.assets.push(Asset {
-            name: name.clone(),
-            status: AssetStatus::LOADED,
-            location: Location {
-                path: path.to_path_buf(),
-                offset: entry.file_offset.unwrap(),
-                size: entry.stored_size.unwrap(),
-                decompressed_size: entry.uncompressed_size,
-                chunks: entry.chunks.clone(),
-                virtual_size: entry.virtual_size
-            },
-            kind: entry.asset_type.kind(extension),
-        });
+        // let extension = entry.asset_type.extension();
+        // data.assets.push(Asset {
+        //     name: name.clone(),
+        //     status: AssetStatus::LOADED,
+        //     location: Location {
+        //         path: path.to_path_buf(),
+        //         offset: entry.file_offset.unwrap(),
+        //         size: entry.stored_size.unwrap(),
+        //         decompressed_size: entry.uncompressed_size,
+        //         chunks: entry.chunks.clone(),
+        //         virtual_size: entry.virtual_size
+        //     },
+        //     kind: entry.asset_type.kind(extension),
+        // });
     }
 
     Ok(data)

@@ -2,7 +2,7 @@ use crate::asset::{Asset, AssetKind, RawFileAsset};
 use crate::prelude::*;
 use crate::prelude::rpf9_support::load_rpf9;
 use crate::name_db_manager::*;
-use crate::name_db_manager::NameDBPackageType::RAGE9;
+use crate::name_db_manager::NameDBPackageType::{JOAAT, RAGE9};
 
 // List of known magic numbers, and their corresponding asset type.
 pub const MAGIC: &[(&[u8], AssetType)] = &[
@@ -23,6 +23,8 @@ pub enum AssetType {
     AnimScene, SecondaryMotion, Script, Gestures, TextTable,
     // BinaryEntry
     Archive, XML, RBF, ShaderCache, PSO, GFX, DDS, PNG, MoveNetwork, PAMH, AWC, Bink,
+    // TTPF
+    Image,
 }
 impl AssetType {
     pub fn from_magic(h: &[u8]) -> Self {
@@ -104,7 +106,7 @@ pub fn load_rpf(path: &Path) -> BonnieResult<Vec<Asset>> {
         // 'RPF9'
         b"9FPR" => {
             // Ensure RAGE9 name-db is loaded TODO: Maybe move this so it isn't called once per file
-            load_name_db(vec![RAGE9])?;
+            load_name_db(vec![RAGE9, JOAAT])?;
             
             // Parse RPF9 assets
             let mut data = load_rpf9(path)?;

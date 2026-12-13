@@ -26,7 +26,7 @@ fn main() {
         .description("Asset extractor for RAGE (Rockstar Advanced Game Engine)")
         .default_columns()
         .asset_type_filter_options(asset::AssetKind::TYPE_NAMES.iter().copied())
-        .file_filter("RAGE Package Files (*.rpf)", vec!["rpf"])
+        .file_filter("RAGE Package Files (*.rpf, *.ttpf)", vec!["rpf", "ttpf"])
         .file_filter("All files (*.*)", vec!["*"])
         .run();
 }

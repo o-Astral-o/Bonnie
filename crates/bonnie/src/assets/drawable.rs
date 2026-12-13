@@ -2,13 +2,14 @@ use std::fs::File;
 use std::io::Cursor;
 use std::path::Path;
 use porter_math::{Vector2, Vector3};
-use porter_model::{Face, FaceBuffer, Mesh, Model, VertexBuffer};
+use porter_model::{Face, FaceBuffer, Mesh, Model, VertexBuffer, VertexColor};
 use tessera_app::{AssetStatus, Settings};
 use crate::asset::{Asset, Location};
 use crate::asset::AssetKind;
 use crate::asset_manager::{write_model, AssetDefinition};
 use crate::assets::resource::{read_struct_at, resolve_offset, PgArray};
-use crate::prelude::{BonnieResult, SeekReadExt};
+use crate::assets::shader_fx::{translate_shader_fx, ShaderFx};
+use crate::prelude::{BonnieResult, SeekReadExt, StringPathExt};
 use crate::prelude::rpf9_support::{read_head, TOCEntry};
 
 #[derive(Debug, Default)]
@@ -125,11 +126,27 @@ pub struct Meshlet {
     pub unk2: u32,
 }
 
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy)]
+pub struct ShaderGroup {
+    pub vtable: u64,
+    pub embedded_txd: u64,
+    pub shaders: PgArray,
+    pad: [u8; 0x20],
+}
+
 /// (descriptor index, layout slot) for UV0, UV1, and UV2.
 const UV_STREAMS: [(usize, usize); 3] = [
     (3, 28),
     (4, 29),
     (14, 30)
+];
+
+/// slot index for VC0, VC1, and VC2.
+const COLOR_STREAMS: [usize; 3] = [
+    24,
+    25,
+    26
 ];
 
 // Create Drawable asset from a TOC entry.
@@ -179,17 +196,28 @@ pub fn translate_drawable(reader: &mut Cursor<Vec<u8>>, virt: u64, offset: u64) 
     let name = reader.read_null_terminated_string_at(name_offset)?;
 
     // Parse LODs TODO: Only LOD0 for now, add LOD support and LODs to porter-model
-    let offs = resolve_offset(reader, virt, drawable.lod_offsets[0])?;
-    let pg = reader.read_struct_at::<PgArray>(offs)?;
+    let pg = read_struct_at::<PgArray>(reader, virt, drawable.lod_offsets[0])?;
+
+    // Parse ShaderGroup & create porter-lib Materials
+    let sg = read_struct_at::<ShaderGroup>(reader, virt, drawable.shader_group)?;
+    for (s_idx, sh) in sg.shaders.read_elements::<ShaderFx>(reader, virt)?.iter().enumerate() {
+        // As far as I can tell, we have no per-instance name for materials :(
+        // TODO: Investigate further
+        let material_name = format!("mtl_{}#{}", name.purge_extensions(), s_idx);
+        model.materials.push(translate_shader_fx(reader, virt, &sh, material_name)?);
+    }
 
     // Loop DrawableModels (sub-models?)
     for dr_model in pg.read_elements::<DrawableModel>(reader, virt)? {
         // Loop Geometries (surfaces?)
-        for geom in dr_model.geometries.read_elements::<Geometry>(reader, virt)? {
+        for (g_idx, geom) in dr_model.geometries.read_elements::<Geometry>(reader, virt)?.iter().enumerate() {
             // Read vertex info
             let vb = read_struct_at::<GpuBuffer>(reader, virt, geom.vertex_buffer)?;
             let layout = read_struct_at::<VertexLayout>(reader, virt, vb.layout)?;
             let hdr = read_struct_at::<VertexDataHeader>(reader, virt, vb.data)?;
+
+            // Get material index
+            let mat_index = read_struct_at::<u16>(reader, virt, dr_model.shader_map + (g_idx as u64 * 2))?;
 
             // TODO: Some drawables use axis codes above 2, need to look into this
             if hdr.axis_code > 2 {
@@ -208,12 +236,9 @@ pub fn translate_drawable(reader: &mut Cursor<Vec<u8>>, virt: u64, offset: u64) 
             let vd_base = resolve_offset(reader, virt, vb.data)?;
             let vertex_count = (layout.packed >> 10) as u64;
 
-            let descriptors = hdr.descriptors;
-
             // Read packed data
             let positions = reader.read_array_at::<u64>(vd_base + 0x80, vertex_count as usize)?;
             let normals = reader.read_array_at::<u32>(vd_base + layout.slot_offset[4] as u64, vertex_count as usize)?;
-            println!("decode_normal: fmt=0x{:08X}", descriptors[2] & 0xFF);
 
             // Read UVs
             let mut uv_streams: Vec<Vec<Vector2>> = Vec::new();
@@ -221,6 +246,7 @@ pub fn translate_drawable(reader: &mut Cursor<Vec<u8>>, virt: u64, offset: u64) 
                 let start = vd_base + (layout.slot_offset[slot] as u64);
                 let mut uvs = vec![];
                 match hdr.descriptors[desc] & 0xFF {
+                    // Empty, skip
                     0x0 => { continue }
                     // 16-bit packed
                     0x28 => {
@@ -231,20 +257,31 @@ pub fn translate_drawable(reader: &mut Cursor<Vec<u8>>, virt: u64, offset: u64) 
                                 ((v >> 16) as u16 as i16) as f32 / 8192.0,
                             ));
                         }
+                        uv_streams.push(uvs);
                     },
                     // 32-bit floats
                     0x42 => {
                         uvs = reader.read_array_at::<Vector2>(start, vertex_count as usize)?;
+                        uv_streams.push(uvs);
                     },
-                    _ => {
-                        println!("unknown uv format: drawable={} descriptor_index={} format=0x{:02X}", name, desc, hdr.descriptors[desc] & 0xFF);
-                    },
+                    // Unknown
+                    _ => { println!("unknown uv format: drawable={} descriptor_index={} format=0x{:02X}", name, desc, hdr.descriptors[desc] & 0xFF); },
                 }
-                uv_streams.push(uvs);
+            }
+
+            // Read colors
+            let mut color_streams: Vec<Vec<VertexColor>> = Vec::new();
+            for slot in COLOR_STREAMS.iter() {
+                let start = vd_base + (layout.slot_offset[*slot] as u64);
+                let colors = reader.read_array_at::<VertexColor>(start, vertex_count as usize)?;
+                color_streams.push(colors);
             }
 
             // Parse vertices
-            let mut vertices = VertexBuffer::with_capacity(vertex_count as usize).uv_layers(uv_streams.len()).build();
+            let mut vertices = VertexBuffer::with_capacity(vertex_count as usize)
+                .uv_layers(uv_streams.len())
+                .colors(color_streams.len())
+                .build();
             for i in 0..vertex_count {
                 // Create vertex
                 let mut vertex = vertices.create();
@@ -262,11 +299,15 @@ pub fn translate_drawable(reader: &mut Cursor<Vec<u8>>, virt: u64, offset: u64) 
                     p[order[k]] = hdr.q_base[k] + q[k] as f32 * hdr.q_scale[k];
                 }
                 vertex.set_position(Vector3::new(p[0], p[1], p[2]));
-                vertex.set_normal(decode_normal(descriptors[2] & 0xFF, normals[i as usize]));
+                vertex.set_normal(decode_normal(hdr.descriptors[2] & 0xFF, normals[i as usize]));
 
                 // Set UVs
                 for (layer, stream) in uv_streams.iter().enumerate() {
                     vertex.set_uv(layer, stream[i as usize]);
+                }
+                // Set Colors
+                for (layer, stream) in color_streams.iter().enumerate() {
+                    vertex.set_color(layer, stream[i as usize]);
                 }
             }
 
@@ -301,9 +342,10 @@ pub fn translate_drawable(reader: &mut Cursor<Vec<u8>>, virt: u64, offset: u64) 
             }
 
             // Push Geometry as porter-lib mesh
-            let mesh = Mesh::new(faces, vertices);
-            // mesh.generate_vertex_normals()?;
-            model.meshes.push(mesh);
+            model.meshes.push(
+                Mesh::new(faces, vertices)
+                    .material(mat_index as usize)
+            );
         }
     }
     model.scale(100f32); // TODO: See why vertex positions are so smol

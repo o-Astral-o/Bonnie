@@ -6,7 +6,8 @@ use porter_utils::AsHumanBytes;
 use crate::assets::bink::{BinkAsset};
 use crate::assets::drawable::DrawableAsset;
 use crate::assets::drawable_dict::DrawableDictAsset;
-use crate::packages::rpf_support::AssetType;
+use crate::assets::image::ImageAsset;
+use crate::packages::rpf::rpf_support::AssetType;
 use crate::prelude::*;
 
 /// Where an asset's bytes come from. Replace with the game's own location (archive + offset,
@@ -90,6 +91,7 @@ pub enum AssetKind {
     PAMH(RawFileAsset),
     AWC(RawFileAsset),
     Bink(BinkAsset),
+    Image(ImageAsset),
 }
 
 // RPF asset types TODO: Replace AssketKind with this and create `..Asset` structs
@@ -137,6 +139,7 @@ impl AssetKind {
         "PAMH",
         "AWC",
         "Bink",
+        "Image",
     ];
 
     pub fn tag(&self) -> AssetType {
@@ -171,6 +174,7 @@ impl AssetKind {
             AssetKind::PAMH(_) => AssetType::PAMH,
             AssetKind::AWC(_) => AssetType::AWC,
             AssetKind::Bink(_) => AssetType::Bink,
+            AssetKind::Image(_) => AssetType::Image,
         }
     }
 
@@ -206,6 +210,7 @@ impl AssetKind {
             AssetKind::PAMH(_) => 27,
             AssetKind::AWC(_) => 28,
             AssetKind::Bink(_) => 29,
+            AssetKind::Image(_) => 30,
         }
     }
 
@@ -218,6 +223,7 @@ impl AssetKind {
         match self {
             AssetKind::Bink(_) => ASSET_TYPE_VIDEO,
             AssetKind::DrawableDict(_) | AssetKind::Drawable(_) | AssetKind::Fragment(_) => ASSET_TYPE_MODEL,
+            AssetKind::Image(_) => ASSET_TYPE_IMAGE,
             _ => ASSET_TYPE_RAW_FILE
         }
     }
@@ -290,6 +296,9 @@ impl Asset {
             }
             AssetKind::DrawableDict(dd) => {
                 format!("Drawables: {}", dd.drawable_count)
+            }
+            AssetKind::Image(img) => {
+                format!("Size: {} x {}", img.width, img.height)
             }
             _ => format!("Size: {}", self.location.size.as_human_bytes()),
         }

@@ -45,13 +45,21 @@ pub fn load_name_db(types: Vec<NameDBPackageType>) -> BonnieResult<()> {
     Ok(())
 }
 
-// Attempt to resolve a name from a hash, falling back to `{asset}_{hash}` if not found
-pub fn resolve_name(asset: &str, db_type: &NameDBPackageType, hash: u64) -> String {
+// Attempt to resolve a name from a hash
+fn lookup_name(db_type: &NameDBPackageType, hash: u64) -> Option<String> {
     let manager = NAMES.read().unwrap();
     manager
         .databases
         .get(db_type)
         .and_then(|db| db.get(&hash))
         .cloned()
-        .unwrap_or_else(|| format!("{asset}_{hash:016X}"))
+}
+
+// 64-bit hashes: falls back to `{asset}_{hash:016X}`.
+pub fn resolve_name64(asset: &str, db_type: &NameDBPackageType, hash: u64) -> String {
+    lookup_name(db_type, hash).unwrap_or_else(|| format!("{asset}_{hash:016X}"))
+}
+// 32-bit hashes: falls back to `{asset}_{hash:08X}`.
+pub fn resolve_name32(asset: &str, db_type: &NameDBPackageType, hash: u32) -> String {
+    lookup_name(db_type, hash as u64).unwrap_or_else(|| format!("{asset}_{hash:08X}"))
 }
