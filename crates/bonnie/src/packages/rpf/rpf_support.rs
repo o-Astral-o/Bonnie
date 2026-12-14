@@ -3,6 +3,9 @@ use crate::prelude::*;
 use crate::prelude::rpf9_support::load_rpf9;
 use crate::name_db_manager::*;
 use crate::name_db_manager::NameDBPackageType::{JOAAT, RAGE9};
+use crate::packages::metadata::{game_root, parse_metadata};
+use crate::prelude::ttpf_support::load_ttpf_folder;
+use crate::session::load_file;
 
 // List of known magic numbers, and their corresponding asset type.
 pub const MAGIC: &[(&[u8], AssetType)] = &[
@@ -98,6 +101,14 @@ impl AssetType {
 pub fn load_rpf(path: &Path) -> BonnieResult<Vec<Asset>> {
     let mut assets = Vec::new();
 
+    // Ensure we haven't loaded already
+    if !load_file(&path) {
+        return Ok(vec![]);
+    }
+
+    // Ensure all TTPF files are loaded
+    assets.append(&mut load_ttpf_folder(game_root(path)?)?);
+
     // Read magic
     let mut file = File::open(path)?;
 
@@ -114,6 +125,9 @@ pub fn load_rpf(path: &Path) -> BonnieResult<Vec<Asset>> {
         }
         _ => return Err(BonnieError::Unsupported("Unknown RPF format".to_string())),
     }
+
+    // Parse metadata XML files
+    // parse_metadata(path, &mut assets)?;
 
     Ok(assets)
 }

@@ -1,9 +1,11 @@
 use std::io::Cursor;
 use porter_model::{Material, MaterialTexture, MaterialUsage};
+use crate::asset_manager::AssetManager;
 use crate::assets::resource::{read_struct_at, read_array_at};
 use crate::name_db_manager::NameDBPackageType::{JOAAT, RAGE9};
 use crate::name_db_manager::{resolve_name32, resolve_name64};
 use crate::prelude::{BonnieResult};
+use crate::session::pull_image;
 
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
@@ -78,7 +80,20 @@ pub fn translate_shader_fx(reader: &mut Cursor<Vec<u8>>, virt: u64, shader: &Sha
         let tex_param = read_struct_at::<TextureParam>(reader, virt, *t_ptr)?;
 
         // Resolve texture & semantic name
-        let name = resolve_texture_name(reader, virt, tex_param.nodes_offset)?;
+        let (name_hash, hash_kind) = resolve_texture_hash(reader, virt, tex_param.nodes_offset)?;
+        let name = match hash_kind {
+            // 64-bit Rage9 Hash
+            5 => {
+                resolve_name64("Image", &RAGE9, name_hash)
+            }
+            // 32-bit JOOAT Hash
+            6 => {
+                resolve_name32("Image", &JOAAT, name_hash as u32)
+            }
+            _ => {
+                unreachable!()
+            }
+        };
         let semantic = resolve_name32("Semantic", &JOAAT, infos[t_idx].semantic_hash);
 
         // Create & push porter-lib texture
@@ -86,25 +101,46 @@ pub fn translate_shader_fx(reader: &mut Cursor<Vec<u8>>, virt: u64, shader: &Sha
             MaterialTexture::new(name)
                 .with_usage(slot_usage(infos[t_idx].semantic_hash))
                 .with_alias(semantic)
+                .with_hash(name_hash)
         );
     }
 
     Ok(material)
 }
 
-// Resolve texture name by walking `TextureIdNode` array. TODO: Not sure why it's a node tree, should probably revisit
-pub fn resolve_texture_name(reader: &mut Cursor<Vec<u8>>, virt: u64, offset: u64) -> BonnieResult<String> {
+// // Resolve texture name by walking `TextureIdNode` array. TODO: Not sure why it's a node tree, should probably revisit
+// pub fn resolve_texture_name(reader: &mut Cursor<Vec<u8>>, virt: u64, offset: u64) -> BonnieResult<String> {
+//     let mut current = offset & !7u64;
+//     while current != 0 {
+//         let id_node = read_struct_at::<TextureIdNode>(reader, virt, current)?;
+//         match id_node.kind() {
+//             // 64-bit Rage9 Hash
+//             5 => {
+//                 return Ok(resolve_name64("Image", &RAGE9, id_node.value));
+//             }
+//             // 32-bit JOOAT Hash
+//             6 => {
+//                 return Ok(resolve_name32("Image", &JOAAT, id_node.value as u32));
+//             }
+//             _ => {}
+//         }
+//         current = id_node.next();
+//     }
+//     // We should never reach here
+//     unreachable!()
+// }
+
+// Resolve texture hash by walking `TextureIdNode` array. TODO: Not sure why it's a node tree, should probably revisit
+pub fn resolve_texture_hash(reader: &mut Cursor<Vec<u8>>, virt: u64, offset: u64) -> BonnieResult<(u64, u8)> {
     let mut current = offset & !7u64;
     while current != 0 {
         let id_node = read_struct_at::<TextureIdNode>(reader, virt, current)?;
         match id_node.kind() {
             // 64-bit Rage9 Hash
-            5 => {
-                return Ok(resolve_name64("Image", &RAGE9, id_node.value));
-            }
+            5 |
             // 32-bit JOOAT Hash
             6 => {
-                return Ok(resolve_name32("Image", &JOAAT, id_node.value as u32));
+                return Ok((id_node.value, id_node.kind()));
             }
             _ => {}
         }

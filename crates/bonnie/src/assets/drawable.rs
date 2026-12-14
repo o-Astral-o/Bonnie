@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::Cursor;
 use std::path::Path;
 use porter_math::{Vector2, Vector3};
-use porter_model::{Face, FaceBuffer, Mesh, Model, VertexBuffer, VertexColor};
+use porter_model::{Face, FaceBuffer, Material, Mesh, Model, VertexBuffer, VertexColor};
 use tessera_app::{AssetStatus, Settings};
 use crate::asset::{Asset, Location};
 use crate::asset::AssetKind;

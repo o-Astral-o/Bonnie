@@ -2,8 +2,6 @@ use std::path::Path;
 use porter_texture::{Image, ImageFormat};
 use tessera_app::AssetStatus;
 use crate::asset::{AssetKind, Location};
-use crate::asset_manager::AssetDefinition;
-use crate::assets::drawable::{export_drawable};
 use crate::name_db_manager::NameDBPackageType::RAGE9;
 use crate::name_db_manager::resolve_name64;
 use crate::prelude::{Asset, BonnieResult};
@@ -17,9 +15,9 @@ pub struct ImageAsset {
     pub format: ImageFormat,
 }
 
-pub static IMAGE_DEFINITION: AssetDefinition = AssetDefinition {
-    export: export_drawable,
-};
+// pub static IMAGE_DEFINITION: AssetDefinition = AssetDefinition {
+//     export: export_drawable,
+// };
 
 pub fn image_asset(path: &Path, hash: u64, entry: TTPF9IndexEntry) -> BonnieResult<Asset> {
     // Return asset

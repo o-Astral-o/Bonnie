@@ -1,8 +1,8 @@
 use std::collections::HashMap;
-use std::sync::{LazyLock, RwLock};
 use porter_utils::NameDatabase;
 use crate::prelude::BonnieResult;
 use crate::rdb;
+use crate::session::SESSION;
 
 pub const HASH_PKG_PATH: &str = "hash_pkg\\";
 pub const RDB_EXT: &str = ".rdb";
@@ -30,16 +30,13 @@ impl NameDBManager {
     }
 }
 
-static NAMES: LazyLock<RwLock<NameDBManager>> =
-    LazyLock::new(|| RwLock::new(NameDBManager { databases: HashMap::new() }));
-
 // Load selected name database files into manager
 pub fn load_name_db(types: Vec<NameDBPackageType>) -> BonnieResult<()> {
-    let mut manager = NAMES.write().unwrap();
+    let mut session = SESSION.write().unwrap();
     for db_type in types {
-        if !manager.databases.contains_key(&db_type) {
+        if !session.name_db.contains_key(&db_type) {
             let db = NameDatabase::load(NAME_DB[db_type as usize])?;
-            manager.databases.insert(db_type, db);
+            session.name_db.insert(db_type, db);
         }
     }
     Ok(())
@@ -47,9 +44,9 @@ pub fn load_name_db(types: Vec<NameDBPackageType>) -> BonnieResult<()> {
 
 // Attempt to resolve a name from a hash
 fn lookup_name(db_type: &NameDBPackageType, hash: u64) -> Option<String> {
-    let manager = NAMES.read().unwrap();
-    manager
-        .databases
+    let session = SESSION.write().unwrap();
+    session
+        .name_db
         .get(db_type)
         .and_then(|db| db.get(&hash))
         .cloned()

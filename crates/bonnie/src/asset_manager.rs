@@ -4,7 +4,9 @@
 //! As shipped, loading lists every file under the chosen paths as a raw asset, preview shows its
 //! bytes, and export copies it out. Replace the three `TODO` points with the game's own formats.
 
+use std::ops::Index;
 use flate2::read::ZlibDecoder;
+use porter_texture::Image;
 use crate::asset::CompressionMethod;
 use crate::assets::drawable::{translate_drawable, DRAWABLE_DEFINITION};
 use crate::assets::drawable_dict::{translate_drawable_dict, DRAWABLE_DICT_DEFINITION};
@@ -12,6 +14,7 @@ use crate::assets::image::translate_image;
 use crate::prelude::*;
 use crate::packages::rpf::rpf_support::load_rpf;
 use crate::prelude::ttpf_support::load_ttpf;
+use crate::session::pull_image;
 
 pub struct AssetManager {
     /// Everything loaded, in load order.
@@ -113,7 +116,24 @@ impl AssetManager {
             AssetKind::DrawableDict(_) => {
                 let mut previews: Vec<AssetPreview> = vec![];
                 for (name, model) in translate_drawable_dict(asset)? {
-                    previews.push(AssetPreview::Model(name.clone(), model.clone(), vec![]))
+                    // Load model images
+                    let mut images: Vec<Option<Image>> = vec![];
+                    for mat in &model.materials {
+                        for image in &mat.textures {
+                            let index = pull_image(image.hash);
+                            
+                            if let Some(index) = index {
+                                let ass = &self.assets.read().unwrap()[index];
+                                images.push(Some(translate_image(ass)?));
+                            }
+                            else { 
+                                images.push(None);
+                                continue;
+                            }
+                        }
+                    }
+
+                    previews.push(AssetPreview::Model(name.clone(), model.clone(), images))
                 }
                 AssetPreview::List(previews)
             }
@@ -289,15 +309,8 @@ impl tessera_app::AssetManager for AssetManager {
             return Err("No files were selected.".to_string());
         }
 
-        let assets = self.load_paths(&files).map_err(|error| error.to_string())?;
-
-        if assets.is_empty() {
-            return Err("Nothing to load in the selected files.".to_string());
-        }
-
-        *self.assets.write().unwrap() = assets;
-        *self.search.write().unwrap() = None;
-        *self.filters.write().unwrap() = AssetColumnFilters::default();
+        let mut assets = self.load_paths(&files).map_err(|error| error.to_string())?;
+        self.assets.write().unwrap().append(&mut assets);
         self.refresh_visible();
 
         Ok(())

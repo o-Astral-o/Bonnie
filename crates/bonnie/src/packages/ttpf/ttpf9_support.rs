@@ -6,6 +6,7 @@ use porter_utils::{SeekExt, StructReadExt, VecReadExt};
 use crate::asset::Asset;
 use crate::assets::image::image_asset;
 use crate::prelude::{BonnieResult};
+use crate::session::push_image;
 
 pub struct TTPFData {
     // File data
@@ -179,9 +180,9 @@ pub fn load_ttpf9(path: &Path) -> BonnieResult<TTPFData> {
 
     // Create image assets
     for (&hash, &entry) in data.entries.iter() {
-        data.assets.push(
-            image_asset(path, hash, entry)?
-        )
+        let index = data.assets.len();
+        data.assets.push(image_asset(path, hash, entry)?);
+        push_image(hash, index);
     }
 
     Ok(data)
