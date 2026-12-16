@@ -38,6 +38,9 @@ porter-utils = { path = "../porter-lib/crates/porter-utils" }
 
 notorious-lib = { path = "../notorious-lib"}
 
+# bcpack-rs (TTPF image decoding)
+bcpack-rs = { path = "../bcpack-rs", default-features = false, features = ["ttpf"] }
+
 mimalloc = "0.1.47"
 humantime = "2.2.0"
 

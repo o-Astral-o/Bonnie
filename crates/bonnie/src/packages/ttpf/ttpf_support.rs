@@ -1,12 +1,17 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use crate::asset::Asset;
-use crate::name_db_manager::load_name_db;
-use crate::name_db_manager::NameDBPackageType::{JOAAT, RAGE9};
 use crate::prelude::{BonnieError, BonnieResult, SeekReadExt};
 use crate::prelude::ttpf9_support::{load_ttpf9};
 use crate::session::{load_file};
 use walkdir::WalkDir;
+use bcpack::ttpf::{Store, Texture};
+
+pub struct TextureStore {
+    pub store: Arc<Store>,
+    pub textures: Vec<Texture>,
+}
 
 // Load all TTPF files in a folder, recursively.
 pub fn load_ttpf_folder(root: PathBuf) -> BonnieResult<Vec<Asset>> {
@@ -48,12 +53,8 @@ pub fn load_ttpf(path: &Path) -> BonnieResult<Vec<Asset>> {
     // Check magic
     match file.read_array_at::<u8>(0, 4)?.as_slice() {
         b"RDS5" => {
-            // Ensure RAGE9 name-db is loaded TODO: Maybe move this so it isn't called once per file
-            load_name_db(vec![RAGE9, JOAAT])?;
-
             // Parse TTPF9 assets
-            let mut data = load_ttpf9(path)?;
-            assets.append(&mut data.assets);
+            assets.append(&mut load_ttpf9(path)?);
         }
         _ => return Err(BonnieError::Unsupported("Unknown TTPF format".to_string())),
     }

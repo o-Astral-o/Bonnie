@@ -1,8 +1,12 @@
+use std::fs;
 use std::fs::File;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use tessera_app::AssetStatus;
+use tessera_app::{AssetStatus, Settings};
 use crate::asset::{Asset, AssetKind, Location};
-use crate::prelude::{BonnieError, BonnieResult, SeekReadExt};
+use crate::asset_manager::AssetDefinition;
+use crate::assets::drawable::export_drawable;
+use crate::prelude::{BonnieError, BonnieResult, SeekReadExt, StringPathExt};
 use crate::prelude::rpf9_support::TOCEntry;
 
 #[derive(Debug, Default)]
@@ -13,6 +17,10 @@ pub struct BinkAsset {
     pub frame_rate: u32,
     pub frame_denom: u32,
 }
+
+pub static BINK_DEFINITION: AssetDefinition = AssetDefinition {
+    export: export_bink,
+};
 
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
@@ -73,4 +81,12 @@ pub fn bink2_asset(file: &mut File, path: &Path, name: String, entry: &mut TOCEn
         })
     }
     else { Err(BonnieError::invalid("Invalid Bink2 data")) }
+}
+
+// Export a Bink2 asset (Assumes `.bk2` extension is present in asset name)
+pub fn export_bink(asset: &Asset, settings: &Settings, destination: &Path) -> BonnieResult<()> {
+    let dest = destination.join(&asset.name);
+    fs::create_dir_all(&dest.parent().unwrap())?;
+    fs::write(dest, asset.location.read_location(false)?)?;
+    Ok(())
 }

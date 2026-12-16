@@ -515,6 +515,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
+name = "bcpack-rs"
+version = "0.2.0"
+dependencies = [
+ "flate2",
+ "png 0.18.1",
+ "rayon",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "bindgen"
 version = "0.71.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -708,6 +719,7 @@ dependencies = [
 name = "bonnie"
 version = "0.1.0"
 dependencies = [
+ "bcpack-rs",
  "flate2",
  "humantime",
  "mimalloc",

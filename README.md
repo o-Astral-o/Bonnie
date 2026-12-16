@@ -16,4 +16,5 @@ Clyde - Handles asset writing/import
 ## Credits<br>
 [echo000](https://github.com/echo000) - [tessera-lib](https://github.com/echo000/tessera-lib) & RPF9 TOC decryption<br>
 [DTZxPorter](https://github.com/dtzxporter) - [porter-lib](https://github.com/dtzxporter/porter-lib)<br>
-[nullbrik](https://github.com/nullbrik) - [RageForge](https://github.com/zsy-miao/RageForge) (RPF9 documentation)
+[nullbrik](https://github.com/nullbrik) - [RageForge](https://github.com/zsy-miao/RageForge) (RPF9 documentation)<br>
+[Ahmet-Dedeler](https://github.com/Ahmet-Dedeler) - [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs)<br>

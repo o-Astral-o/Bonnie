@@ -4,17 +4,18 @@
 //! As shipped, loading lists every file under the chosen paths as a raw asset, preview shows its
 //! bytes, and export copies it out. Replace the three `TODO` points with the game's own formats.
 
-use std::ops::Index;
 use flate2::read::ZlibDecoder;
-use porter_texture::Image;
 use crate::asset::CompressionMethod;
-use crate::assets::drawable::{translate_drawable, DRAWABLE_DEFINITION};
+use crate::assets::bink::BINK_DEFINITION;
+use crate::assets::drawable::{collect_model_images, export_model_images, translate_drawable, DRAWABLE_DEFINITION};
 use crate::assets::drawable_dict::{translate_drawable_dict, DRAWABLE_DICT_DEFINITION};
-use crate::assets::image::translate_image;
+use crate::assets::image::{translate_image, IMAGE_DEFINITION};
+use crate::name_db_manager::load_name_db;
+use crate::name_db_manager::NameDBPackageType::{JOAAT, RAGE9};
 use crate::prelude::*;
 use crate::packages::rpf::rpf_support::load_rpf;
 use crate::prelude::ttpf_support::load_ttpf;
-use crate::session::pull_image;
+use crate::session::find_texture;
 
 pub struct AssetManager {
     /// Everything loaded, in load order.
@@ -108,40 +109,25 @@ impl AssetManager {
     fn preview_asset(&self, asset: &Asset, _settings: &Settings) -> BonnieResult<AssetPreview> {
         let preview = match &asset.kind {
             AssetKind::Drawable(_) => {
-                let mut reader = asset.location.create_reader()?;
+                let mut reader = Cursor::new(asset.location.read_location(false)?);
                 let virt = asset.location.virtual_size.unwrap();
                 let (name, model) = translate_drawable(&mut reader, virt, 0)?;
-                AssetPreview::Model(name, model, vec![])
+                AssetPreview::Model(name, model.clone(), collect_model_images(&model))
             }
             AssetKind::DrawableDict(_) => {
                 let mut previews: Vec<AssetPreview> = vec![];
                 for (name, model) in translate_drawable_dict(asset)? {
-                    // Load model images
-                    let mut images: Vec<Option<Image>> = vec![];
-                    for mat in &model.materials {
-                        for image in &mat.textures {
-                            let index = pull_image(image.hash);
-                            
-                            if let Some(index) = index {
-                                let ass = &self.assets.read().unwrap()[index];
-                                images.push(Some(translate_image(ass)?));
-                            }
-                            else { 
-                                images.push(None);
-                                continue;
-                            }
-                        }
-                    }
-
-                    previews.push(AssetPreview::Model(name.clone(), model.clone(), images))
+                    previews.push(AssetPreview::Model(name, model.clone(), collect_model_images(&model)))
                 }
                 AssetPreview::List(previews)
             }
-            AssetKind::Image(_) => {
-                AssetPreview::Image(asset.name.clone(), translate_image(asset)?)
+            AssetKind::Image(image_asset) => {
+                // Get store & texture
+                let (store, mut texture) = find_texture(image_asset.hash).ok_or(format!("Image: {} not found in texture cache", image_asset.hash))?;
+                AssetPreview::Image(asset.name.clone(), translate_image(store, &mut texture)?)
             }
             _ => {
-                AssetPreview::RawFile(asset.name.clone(), read_location(&asset.location)?)
+                AssetPreview::RawFile(asset.name.clone(), asset.location.read_location(false)?)
             }
         };
 
@@ -172,25 +158,6 @@ fn collect_files(path: &Path, output: &mut Vec<PathBuf>) -> BonnieResult<()> {
     Ok(())
 }
 
-/// The bytes an asset's location points at.
-fn read_location(location: &Location) -> BonnieResult<Vec<u8>> {
-    let mut file = File::open(&location.path)?;
-
-    let Some(chunks) = &location.chunks else {
-        return Ok(file.read_array_at::<u8>(location.offset, location.size as usize)?);
-    };
-
-    let mut out = Vec::with_capacity(location.decompressed_size.unwrap_or(0) as usize);
-    for chunk in chunks {
-        let raw = file.read_array_at::<u8>(location.offset + chunk.offset, chunk.size as usize)?;
-        match chunk.compression {
-            CompressionMethod::ZLib => { ZlibDecoder::new(raw.as_slice()).read_to_end(&mut out)?; }
-            CompressionMethod::None => out.extend_from_slice(&raw),
-        }
-    }
-    Ok(out)
-}
-
 pub struct AssetDefinition {
     pub export: fn(&Asset, &Settings, &Path) -> BonnieResult<()>,
 }
@@ -202,6 +169,8 @@ fn definition_for(kind: &AssetKind) -> Option<&'static AssetDefinition> {
     match kind {
         AssetKind::Drawable(_) => Some(&DRAWABLE_DEFINITION),
         AssetKind::DrawableDict(_) => Some(&DRAWABLE_DICT_DEFINITION),
+        AssetKind::Image(_) => Some(&IMAGE_DEFINITION),
+        AssetKind::Bink(_) => Some(&BINK_DEFINITION),
         _ => Some(&RAW_DEFINITION),
     }
 }
@@ -210,7 +179,7 @@ pub fn write_raw(asset: &Asset, settings: &Settings, destination: &Path) -> Bonn
     if settings.skip_previously_exported() && destination.is_file() {
         return Ok(());
     }
-    fs::write(destination, read_location(&asset.location)?)?;
+    fs::write(destination, asset.location.read_location(false)?)?;
     Ok(())
 }
 
@@ -220,6 +189,10 @@ pub fn write_model(model: &Model, settings: &Settings, destination: &Path) -> Bo
     for format in formats {
         model.save(destination, format)?;
     }
+
+    // Export images alongside model
+    export_model_images(&model, settings, destination.parent().unwrap())?;
+
     Ok(())
 }
 
@@ -309,6 +282,9 @@ impl tessera_app::AssetManager for AssetManager {
             return Err("No files were selected.".to_string());
         }
 
+        // Ensure name-db is loaded
+        load_name_db(vec![RAGE9, JOAAT]).map_err(|error| error.to_string())?;
+
         let mut assets = self.load_paths(&files).map_err(|error| error.to_string())?;
         self.assets.write().unwrap().append(&mut assets);
         self.refresh_visible();
@@ -331,7 +307,7 @@ impl tessera_app::AssetManager for AssetManager {
         };
 
         let preview = if raw {
-            read_location(&asset.location).map(|bytes| AssetPreview::RawFile(asset.name.clone(), bytes))
+            asset.location.read_location(false).map(|bytes| AssetPreview::RawFile(asset.name.clone(), bytes))
         } else {
             self.preview_asset(asset, &settings)
         };

@@ -1,11 +1,8 @@
 use crate::asset::{Asset, AssetKind, RawFileAsset};
 use crate::prelude::*;
 use crate::prelude::rpf9_support::load_rpf9;
-use crate::name_db_manager::*;
-use crate::name_db_manager::NameDBPackageType::{JOAAT, RAGE9};
-use crate::packages::metadata::{game_root, parse_metadata};
 use crate::prelude::ttpf_support::load_ttpf_folder;
-use crate::session::load_file;
+use crate::session::{game_root, load_file};
 
 // List of known magic numbers, and their corresponding asset type.
 pub const MAGIC: &[(&[u8], AssetType)] = &[
@@ -116,9 +113,6 @@ pub fn load_rpf(path: &Path) -> BonnieResult<Vec<Asset>> {
     match file.read_array_at::<u8>(0, 4)?.as_slice() {
         // 'RPF9'
         b"9FPR" => {
-            // Ensure RAGE9 name-db is loaded TODO: Maybe move this so it isn't called once per file
-            load_name_db(vec![RAGE9, JOAAT])?;
-            
             // Parse RPF9 assets
             let mut data = load_rpf9(path)?;
             assets.append(&mut data.assets);

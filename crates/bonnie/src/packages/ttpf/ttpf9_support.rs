@@ -1,24 +1,10 @@
-use std::collections::HashMap;
-use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::{Path};
 use porter_texture::{ImageFormat};
-use porter_utils::{SeekExt, StructReadExt, VecReadExt};
+use bcpack::ttpf::Store;
 use crate::asset::Asset;
-use crate::assets::image::image_asset;
+use crate::assets::image::{image_asset};
 use crate::prelude::{BonnieResult};
-use crate::session::push_image;
-
-pub struct TTPFData {
-    // File data
-    pub path: PathBuf,
-    pub file: File,
-    pub file_len: u64,
-    // Entry data
-    pub chunks: Vec<TTPF9Chunk>,
-    pub entries: HashMap<u64, TTPF9IndexEntry>,
-    // Asset data
-    pub assets: Vec<Asset>,
-}
+use crate::session::push_store;
 
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
@@ -138,52 +124,15 @@ impl TTPF9IndexEntry {
     }
 }
 
-pub fn load_ttpf9(path: &Path) -> BonnieResult<TTPFData> {
-    // Initialize TTPFData
-    let mut data = TTPFData {
-        path: path.to_path_buf(),
-        file: File::open(path)?,
-        file_len: path.metadata()?.len(),
-        chunks: vec![],
-        entries: HashMap::new(),
-        assets: Vec::new(),
-    };
-
-    // Read header
-    let header = data.file.read_struct::<TTPF9Header>()?;
-
-    // Read chunk info
-    let entries = data.file.read_vec::<TTPF9ChunkEntry>((header.chunk_count - 1) as usize)?;
-    for pair in entries.windows(2) {
-        let (entry, next) = (pair[0], pair[1]);
-        // Compute size
-        let stored_size = next.file_offset() - entry.file_offset() - entry.padding();
-        let virtual_size = next.virtual_offset() - entry.virtual_offset();
-        // Push chunk
-        data.chunks.push(TTPF9Chunk {
-            file_offset: entry.file_offset(),
-            stored_size,
-            virtual_offset: entry.virtual_offset(),
-            virtual_size,
-            codec: entry.codec(),
-        })
-    }
-
-    // Align to 0x100
-    data.file.align_position(0x100)?;
-
-    // Read entries
-    let index_header = data.file.read_struct::<TTPF9IndexHeader>()?;
-    let entries = data.file.read_vec::<TTPF9IndexEntry>(index_header.entry_count as usize)?;
-    let hashes = data.file.read_vec::<u64>(index_header.entry_count as usize)?;
-    data.entries = hashes.into_iter().zip(entries).collect();
+pub fn load_ttpf9(path: &Path) -> BonnieResult<Vec<Asset>> {
+    // Read texture list, then hand the store to the session
+    let store = Store::open(path)?;
+    let textures = store.textures()?;
+    push_store(store);
 
     // Create image assets
-    for (&hash, &entry) in data.entries.iter() {
-        let index = data.assets.len();
-        data.assets.push(image_asset(path, hash, entry)?);
-        push_image(hash, index);
-    }
-
-    Ok(data)
+    textures
+        .into_iter()
+        .map(|texture| image_asset(texture))
+        .collect()
 }

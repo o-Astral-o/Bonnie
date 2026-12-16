@@ -22,31 +22,26 @@ pub struct Location {
     pub virtual_size: Option<u64>,
 }
 impl Location {
-    // Creates a reader, decompressing if necessary.
-    pub fn create_reader(&self) -> BonnieResult<Cursor<Vec<u8>>> {
+    pub fn read_location(&self, is_virtual: bool) -> BonnieResult<Vec<u8>> {
         let mut file = File::open(&self.path)?;
-        let mut buffer = Vec::with_capacity(self.decompressed_size.unwrap() as usize);
-        for chunk in self.chunks.as_ref().unwrap() {
-            let raw = file.read_array_at::<u8>(self.offset + chunk.offset, chunk.size as usize)?;
-            match chunk.compression {
-                CompressionMethod::ZLib => { ZlibDecoder::new(raw.as_slice()).read_to_end(&mut buffer)?; }
-                CompressionMethod::None => buffer.extend_from_slice(&raw),
+
+        let size = if is_virtual { self.virtual_size.unwrap_or(self.size) } else { self.decompressed_size.unwrap_or(self.size) };
+
+        let mut buffer = Vec::with_capacity(size as usize);
+
+        if let Some(chunks) = &self.chunks {
+            for chunk in chunks {
+                let raw = file.read_array_at::<u8>(self.offset + chunk.offset, chunk.size as usize)?;
+                match chunk.compression {
+                    CompressionMethod::ZLib => { ZlibDecoder::new(raw.as_slice()).read_to_end(&mut buffer)?; }
+                    CompressionMethod::None => buffer.extend_from_slice(&raw),
+                }
             }
         }
-        Ok(Cursor::new(buffer))
-    }
-    // Creates a virtual reader from the asset's file offset, decompressing if necessary.
-    pub fn create_virtual_reader(&self) -> BonnieResult<Cursor<Vec<u8>>> {
-        let mut file = File::open(&self.path)?;
-        let mut buffer = Vec::with_capacity(self.virtual_size.unwrap() as usize);
-        for chunk in self.chunks.as_ref().unwrap() {
-            let raw = file.read_array_at::<u8>(self.offset + chunk.offset, chunk.size as usize)?;
-            match chunk.compression {
-                CompressionMethod::ZLib => { ZlibDecoder::new(raw.as_slice()).read_to_end(&mut buffer)?; }
-                CompressionMethod::None => buffer.extend_from_slice(&raw),
-            }
+        else {
+            buffer = file.read_array_at::<u8>(self.offset, self.size as usize)?;
         }
-        Ok(Cursor::new(buffer))
+        Ok(buffer)
     }
 }
 
@@ -230,7 +225,14 @@ impl AssetKind {
 
     /// The folder exports of this kind go under.
     pub fn export_directory(&self) -> &'static str {
-        "Assets" // TODO: This will be irrelevant when we have full asset names + paths
+        match self {
+            // TODO: Not sure if I'm a fan of this
+            AssetKind::Drawable(_) => "Drawables",
+            AssetKind::DrawableDict(_) => "DrawableDicts",
+            AssetKind::Image(_) => "Images",
+            AssetKind::Bink(_) => "Videos",
+            _ => "",
+        }
     }
 }
 
@@ -251,16 +253,8 @@ impl Asset {
 
     // Prepare the destination for an export: the folder the asset goes under, and the file name (without extension).
     pub fn prepare_export_destination(&self, type_dir: &Path) -> BonnieResult<PathBuf> {
-        let file_name = self.file_name().sanitized();
-
-        if file_name.is_empty() {
-            return Err(BonnieError::invalid("asset has an empty export name"));
-        }
-
-        let parent = Path::new(&self.name).parent().unwrap();
-        let dest = type_dir.join(parent).join(file_name);
+        let dest = type_dir.join(self.kind.export_directory());
         fs::create_dir_all(&dest)?;
-
         Ok(dest)
     }
 

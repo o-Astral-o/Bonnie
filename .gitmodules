@@ -4,3 +4,6 @@
 [submodule "crates/tessera-lib"]
 	path = crates/tessera-lib
 	url = https://github.com/o-Astral-o/tessera-lib
+[submodule "crates/bcpack-rs"]
+	path = crates/bcpack-rs
+	url = https://github.com/Ahmet-Dedeler/bcpack-rs

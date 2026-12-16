@@ -1,32 +1,39 @@
-use std::path::Path;
-use porter_texture::{Image, ImageFormat};
-use tessera_app::AssetStatus;
+use std::path::{Path, PathBuf};
+use porter_texture::{Image, ImageConvertOptions, ImageFormat};
+use tessera_app::{AssetStatus, Settings};
 use crate::asset::{AssetKind, Location};
 use crate::name_db_manager::NameDBPackageType::RAGE9;
 use crate::name_db_manager::resolve_name64;
 use crate::prelude::{Asset, BonnieResult};
-use crate::prelude::ttpf9_support::{TTPF9IndexEntry};
+use std::sync::{Arc, LazyLock};
+use bcpack::{bc1::{QuadTable, Window}, ttpf::Store, TextureDecoder};
+use bcpack::ttpf::Texture;
+use crate::asset_manager::AssetDefinition;
+use crate::session::find_texture;
+
+static BC1_WINDOW: LazyLock<Window> = LazyLock::new(Window::default_table);
+static BC1_QUADS: LazyLock<QuadTable> = LazyLock::new(QuadTable::default_table);
 
 #[derive(Debug)]
 pub struct ImageAsset {
     pub hash: u64,
     pub width: u32,
     pub height: u32,
-    pub format: ImageFormat,
 }
 
-// pub static IMAGE_DEFINITION: AssetDefinition = AssetDefinition {
-//     export: export_drawable,
-// };
+pub static IMAGE_DEFINITION: AssetDefinition = AssetDefinition {
+    export: export_image_asset,
+};
 
-pub fn image_asset(path: &Path, hash: u64, entry: TTPF9IndexEntry) -> BonnieResult<Asset> {
+// Create Image asset from ttpf texture
+pub fn image_asset(texture: Texture) -> BonnieResult<Asset> {
     // Return asset
     Ok(Asset {
-        name: resolve_name64("Image", &RAGE9, hash),
+        name: resolve_name64("Image", &RAGE9, texture.hash),
         status: AssetStatus::LOADED,
         location: Location {
-            path: path.to_path_buf(),
-            offset: entry.virtual_offset(),
+            path: PathBuf::new(),
+            offset: 0,
             size: 0,
             decompressed_size: None,
             chunks: None,
@@ -34,21 +41,62 @@ pub fn image_asset(path: &Path, hash: u64, entry: TTPF9IndexEntry) -> BonnieResu
         },
         kind: AssetKind::Image(
             ImageAsset {
-                hash,
-                width: entry.width(),
-                height: entry.height(),
-                format: entry.dxgi_format(),
+                hash: texture.hash,
+                width: texture.width,
+                height: texture.height,
             }
         ),
     })
 }
 
-// Translates Image asset to porter-lib Image
-pub fn translate_image(asset: &Asset) -> BonnieResult<Image> {
+// Translates store image to porter-lib Image
+pub fn translate_image(store: Arc<Store>, texture: &mut Texture) -> BonnieResult<Image> {
+
+    // Single-mip textures have no mip tail, without this the tiny ones decode blank
+    if texture.mips == 1 {
+        texture.non_tail = 1;
+    }
+
+    // Decompress + deswizzle
+    let surfaces = TextureDecoder::new(&store, &BC1_WINDOW, &BC1_QUADS).subresources(&texture)?;
+
+    // One porter frame per slice/face
+    let mut result = Image::with_mipmaps(texture.width, texture.height, texture.mips, ImageFormat::from_dxgi_format(texture.dxgi)?)?;
+    for mips in surfaces {
+        let frame = result.create_frame()?;
+        let blocks: Vec<u8> = mips.into_iter().flat_map(|mip| mip.blocks).collect();
+        frame.buffer_mut().copy_from_slice(&blocks);
+    }
+
+    Ok(result)
+}
+
+// Exports an Image asset
+pub fn export_image_asset(asset: &Asset, settings: &Settings, destination: &Path) -> BonnieResult<()> {
     let AssetKind::Image(image_asset) = &asset.kind else { return Err("Asset is not an Image".into()); };
 
-    // TODO: Read image data & create porter-lib Image
-    let out = Image::new(image_asset.width, image_asset.height, image_asset.format)?;
+    // Get store & texture
+    let (store, mut texture) = find_texture(image_asset.hash).ok_or(format!("Image: {} not found in texture cache", image_asset.hash))?;
 
-    Ok(out)
+    // Translate into porter-lib Image
+    let mut image = translate_image(store, &mut texture)?;
+
+    // Save
+    save_image(&mut image, settings, destination, asset.name.clone())?;
+
+    Ok(())
+}
+
+pub fn save_image(image: &mut Image, settings: &Settings, destination: &Path, name: String) -> BonnieResult<()> {
+    // Convert if necessary
+    let file_type = settings.image_file_type();
+    image.convert(
+        image.format_for_file_type(file_type),
+        ImageConvertOptions::None
+    )?;
+
+    // Save
+    image.save(destination.join(name).with_extension(file_type.as_ref()), file_type)?;
+
+    Ok(())
 }

@@ -1,16 +1,23 @@
+use std::collections::HashSet;
+use std::fs;
 use std::fs::File;
 use std::io::Cursor;
 use std::path::Path;
 use porter_math::{Vector2, Vector3};
-use porter_model::{Face, FaceBuffer, Material, Mesh, Model, VertexBuffer, VertexColor};
+use porter_model::{Face, FaceBuffer, Mesh, Model, VertexBuffer, VertexColor};
+use porter_texture::Image;
 use tessera_app::{AssetStatus, Settings};
 use crate::asset::{Asset, Location};
 use crate::asset::AssetKind;
 use crate::asset_manager::{write_model, AssetDefinition};
+use crate::assets::image::{save_image, translate_image};
 use crate::assets::resource::{read_struct_at, resolve_offset, PgArray};
 use crate::assets::shader_fx::{translate_shader_fx, ShaderFx};
+use crate::name_db_manager::NameDBPackageType::RAGE9;
+use crate::name_db_manager::resolve_name64;
 use crate::prelude::{BonnieResult, SeekReadExt, StringPathExt};
 use crate::prelude::rpf9_support::{read_head, TOCEntry};
+use crate::session::find_texture;
 
 #[derive(Debug, Default)]
 pub struct DrawableAsset {
@@ -351,17 +358,80 @@ pub fn translate_drawable(reader: &mut Cursor<Vec<u8>>, virt: u64, offset: u64) 
     model.scale(100f32); // TODO: See why vertex positions are so smol
     Ok((name, model))
 }
+
 // Export a Drawable asset as a porter-lib Model
 pub fn export_drawable(asset: &Asset, settings: &Settings, destination: &Path) -> BonnieResult<()> {
     // Create reader
-    let mut reader = asset.location.create_virtual_reader()?;
+    let mut reader = Cursor::new(asset.location.read_location(true)?);
     let virt = asset.location.virtual_size.unwrap();
 
     // Translate into porter-lib Model
-    let (_, model) = translate_drawable(&mut reader, virt, 0)?;
+    let (name, model) = translate_drawable(&mut reader, virt, 0)?;
+
+    // Prepare export destination
+    let destination = destination.join(name);
+    fs::create_dir_all(&destination)?;
 
     // Save
-    write_model(&model, settings, destination)?;
+    write_model(&model, settings, &destination)?;
+
+    Ok(())
+}
+
+// Attempts to find an image from the session cache & return porter-lib image
+fn decode_texture(hash: u64) -> Option<Image> {
+    let (store, mut texture) = find_texture(hash)?;
+    match translate_image(store, &mut texture) {
+        Ok(image) => Some(image),
+        Err(error) => {
+            println!("Texture {hash:016X} failed to decode: {error}");
+            None
+        }
+    }
+}
+
+// Collect all base color textures from a porter-lib Model for preview
+// TODO: porter-lib preview takes a vec of images, one per surface/mesh
+// TODO: This is fine, if all base color images decode,
+// TODO: a bad one may cause the image each mesh receives to be incorrect.
+// TODO: I want to eventually change the porter-lib preview to allow for better handling of this,
+// TODO: then we can look into things like normal, specular, etc.
+pub fn collect_model_images(model: &Model) -> Vec<Option<Image>> {
+let mut result = vec![];
+    for material in &model.materials {
+        if let Some(base_color) = material.base_color_texture() {
+            result.push(decode_texture(base_color.hash))
+        }
+    }
+    result
+}
+
+// Exports all images linked to a porter-lib Model to the destination directory
+pub fn export_model_images(
+    model: &Model,
+    settings: &Settings,
+    destination: &Path,
+) -> BonnieResult<()> {
+    let mut exported = HashSet::new();
+
+    for material in &model.materials {
+        for texture in &material.textures {
+            // Track exported to save on re-exporting
+            if !exported.insert(texture.hash) {
+                continue;
+            }
+
+            // Skip if decode fails
+            let Some(mut image) = decode_texture(texture.hash) else { continue };
+
+            save_image(
+                &mut image,
+                settings,
+                destination,
+                resolve_name64("Image", &RAGE9, texture.hash),
+            )?;
+        }
+    }
 
     Ok(())
 }

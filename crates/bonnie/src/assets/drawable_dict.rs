@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fs;
 use std::fs::{File};
 use std::io::Cursor;
 use std::path::Path;
@@ -63,7 +64,7 @@ pub fn translate_drawable_dict(asset: &Asset) -> BonnieResult<HashMap<String, Mo
     let mut result: HashMap<String, Model> = HashMap::new();
 
     let virt = asset.location.virtual_size.unwrap();
-    let mut reader = asset.location.create_reader()?;
+    let mut reader = Cursor::new(asset.location.read_location(false)?);
     let dict = reader.read_struct_at::<DrawableDictionary>(0)?;
 
     let ptrs_pos = resolve_offset(&mut reader, virt, dict.drawables.elements)?;
@@ -79,13 +80,14 @@ pub fn translate_drawable_dict(asset: &Asset) -> BonnieResult<HashMap<String, Mo
 }
 // Export a DrawableDict asset as porter-lib Models
 pub fn export_drawable_dict(asset: &Asset, settings: &Settings, destination: &Path) -> BonnieResult<()> {
-    // Get parent path
-    let parent = destination.parent().unwrap();
+    // Prepare export destination
+    let destination = destination.join(&asset.name);
+    fs::create_dir_all(&destination)?;
 
     // Translate into porter-lib Models
     for (name, model) in translate_drawable_dict(asset)? {
         // Save
-        write_model(&model, settings, &parent.join(name))?;
+        write_model(&model, settings, &destination.join(name))?;
     }
 
     Ok(())
