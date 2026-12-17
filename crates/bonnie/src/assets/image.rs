@@ -1,15 +1,14 @@
 use std::path::{Path, PathBuf};
 use porter_texture::{Image, ImageConvertOptions, ImageFormat};
 use tessera_app::{AssetStatus, Settings};
-use crate::asset::{AssetKind, Location};
+use crate::asset::{AssetKind, Location, NameHash};
 use crate::name_db_manager::NameDBPackageType::RAGE9;
-use crate::name_db_manager::resolve_name64;
 use crate::prelude::{Asset, BonnieResult};
 use std::sync::{Arc, LazyLock};
 use bcpack::{bc1::{QuadTable, Window}, ttpf::Store, TextureDecoder};
 use bcpack::ttpf::Texture;
+use crate::asset_library;
 use crate::asset_manager::AssetDefinition;
-use crate::session::find_texture;
 
 static BC1_WINDOW: LazyLock<Window> = LazyLock::new(Window::default_table);
 static BC1_QUADS: LazyLock<QuadTable> = LazyLock::new(QuadTable::default_table);
@@ -29,7 +28,11 @@ pub static IMAGE_DEFINITION: AssetDefinition = AssetDefinition {
 pub fn image_asset(texture: Texture) -> BonnieResult<Asset> {
     // Return asset
     Ok(Asset {
-        name: resolve_name64("Image", &RAGE9, texture.hash),
+        name: NameHash::new(
+            "Image",
+            texture.hash,
+            RAGE9
+        ),
         status: AssetStatus::LOADED,
         location: Location {
             path: PathBuf::new(),
@@ -76,13 +79,13 @@ pub fn export_image_asset(asset: &Asset, settings: &Settings, destination: &Path
     let AssetKind::Image(image_asset) = &asset.kind else { return Err("Asset is not an Image".into()); };
 
     // Get store & texture
-    let (store, mut texture) = find_texture(image_asset.hash).ok_or(format!("Image: {} not found in texture cache", image_asset.hash))?;
+    let (store, mut texture) = asset_library::read().find_texture(image_asset.hash).ok_or(format!("Image: {} not found in texture cache", image_asset.hash))?;
 
     // Translate into porter-lib Image
     let mut image = translate_image(store, &mut texture)?;
 
     // Save
-    save_image(&mut image, settings, destination, asset.name.clone())?;
+    save_image(&mut image, settings, destination, asset.name.string.clone())?;
 
     Ok(())
 }

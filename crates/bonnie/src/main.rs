@@ -10,7 +10,7 @@ mod utility;
 mod packages;
 pub mod asset;
 pub mod name_db_manager;
-pub mod session;
+pub mod asset_library;
 
 use asset_manager::AssetManager;
 use mimalloc::MiMalloc;

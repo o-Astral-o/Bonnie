@@ -7,7 +7,7 @@ use porter_math::{Vector2, Vector3};
 use porter_model::{Face, FaceBuffer, Mesh, Model, VertexBuffer, VertexColor};
 use porter_texture::Image;
 use tessera_app::{AssetStatus, Settings};
-use crate::asset::{Asset, Location};
+use crate::asset::{Asset, Location, NameHash};
 use crate::asset::AssetKind;
 use crate::asset_manager::{write_model, AssetDefinition};
 use crate::assets::image::{save_image, translate_image};
@@ -17,7 +17,7 @@ use crate::name_db_manager::NameDBPackageType::RAGE9;
 use crate::name_db_manager::resolve_name64;
 use crate::prelude::{BonnieResult, SeekReadExt, StringPathExt};
 use crate::prelude::rpf9_support::{read_head, TOCEntry};
-use crate::session::find_texture;
+use crate::asset_library;
 
 #[derive(Debug, Default)]
 pub struct DrawableAsset {
@@ -157,7 +157,7 @@ const COLOR_STREAMS: [usize; 3] = [
 ];
 
 // Create Drawable asset from a TOC entry.
-pub fn drawable_asset(file: &mut File, path: &Path, name: String, entry: &mut TOCEntry) -> BonnieResult<Asset> {
+pub fn drawable_asset(file: &mut File, path: &Path, entry: &mut TOCEntry) -> BonnieResult<Asset> {
     // Create reader & read header
     let mut reader: Cursor<Vec<u8>> = Cursor::new(read_head(file, entry.file_offset.unwrap(), entry)?);
     let head = reader.read_struct_at::<Drawable>(0)?;
@@ -172,7 +172,11 @@ pub fn drawable_asset(file: &mut File, path: &Path, name: String, entry: &mut TO
 
     // Return asset
     Ok(Asset {
-        name,
+        name: NameHash::new(
+            "Drawable",
+            entry.name_hash.unwrap(),
+            RAGE9
+        ),
         status: AssetStatus::LOADED,
         location: Location {
             path: path.to_path_buf(),
@@ -380,7 +384,7 @@ pub fn export_drawable(asset: &Asset, settings: &Settings, destination: &Path) -
 
 // Attempts to find an image from the session cache & return porter-lib image
 fn decode_texture(hash: u64) -> Option<Image> {
-    let (store, mut texture) = find_texture(hash)?;
+    let (store, mut texture) = asset_library::read().find_texture(hash)?;
     match translate_image(store, &mut texture) {
         Ok(image) => Some(image),
         Err(error) => {

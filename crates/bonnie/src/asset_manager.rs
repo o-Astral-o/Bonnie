@@ -4,22 +4,17 @@
 //! As shipped, loading lists every file under the chosen paths as a raw asset, preview shows its
 //! bytes, and export copies it out. Replace the three `TODO` points with the game's own formats.
 
-use flate2::read::ZlibDecoder;
-use crate::asset::CompressionMethod;
+use crate::asset_library;
 use crate::assets::bink::BINK_DEFINITION;
 use crate::assets::drawable::{collect_model_images, export_model_images, translate_drawable, DRAWABLE_DEFINITION};
 use crate::assets::drawable_dict::{translate_drawable_dict, DRAWABLE_DICT_DEFINITION};
 use crate::assets::image::{translate_image, IMAGE_DEFINITION};
 use crate::name_db_manager::load_name_db;
-use crate::name_db_manager::NameDBPackageType::{JOAAT, RAGE9};
 use crate::prelude::*;
 use crate::packages::rpf::rpf_support::load_rpf;
 use crate::prelude::ttpf_support::load_ttpf;
-use crate::session::find_texture;
 
 pub struct AssetManager {
-    /// Everything loaded, in load order.
-    assets: RwLock<Vec<Asset>>,
     /// Row index to asset index, after search, column filters and sort.
     visible: RwLock<Vec<usize>>,
     search: RwLock<Option<SearchTerm>>,
@@ -31,7 +26,6 @@ pub struct AssetManager {
 impl AssetManager {
     pub fn new() -> Self {
         Self {
-            assets: RwLock::new(Vec::new()),
             visible: RwLock::new(Vec::new()),
             search: RwLock::new(None),
             filters: RwLock::new(AssetColumnFilters::default()),
@@ -48,11 +42,11 @@ impl AssetManager {
 
     /// Recomputes the visible rows from the current search and column filters.
     fn refresh_visible(&self) {
-        let assets = self.assets.read().unwrap();
+        let library = asset_library::read();
         let search = self.search.read().unwrap();
         let filters = self.filters.read().unwrap();
 
-        let rows: Vec<usize> = assets
+        let rows: Vec<usize> = library.assets
             .as_slice()
             .into_par_iter()
             .enumerate()
@@ -77,7 +71,7 @@ impl AssetManager {
     }
 
     /// TODO: open the game's containers and list their assets. This lists plain files.
-    fn load_paths(&self, paths: &[PathBuf]) -> BonnieResult<Vec<Asset>> {
+    fn load_paths(&self, paths: &[PathBuf], settings: &Settings) -> BonnieResult<Vec<Asset>> {
         let mut files = Vec::new();
         for path in paths {
             collect_files(path, &mut files)?;
@@ -86,14 +80,19 @@ impl AssetManager {
         let assets = files
             .into_par_iter()
             .map(|path| -> BonnieResult<Vec<Asset>> {
+                // Ensure we haven't loaded this file already
+                if !asset_library::write().track_file(&path) {
+                    return Ok(vec![]);
+                }
+
                 let ext = path
                     .extension()
                     .map(|e| e.to_string_lossy().to_ascii_lowercase())
                     .unwrap_or_default();
 
                 match ext.as_str() {
-                    "rpf" => Ok(load_rpf(&path)?),
-                    "ttpf" => Ok(load_ttpf(&path)?),
+                    "rpf" => Ok(load_rpf(&path, settings)?),
+                    "ttpf" => Ok(load_ttpf(&path, settings)?),
                     _ => Ok(vec![]),
                 }
             })
@@ -116,18 +115,25 @@ impl AssetManager {
             }
             AssetKind::DrawableDict(_) => {
                 let mut previews: Vec<AssetPreview> = vec![];
-                for (name, model) in translate_drawable_dict(asset)? {
+                let mut reader = Cursor::new(asset.location.read_location(false)?);
+                let virt = asset.location.virtual_size.unwrap();
+                for (name, model) in translate_drawable_dict(&mut reader, virt)? {
                     previews.push(AssetPreview::Model(name, model.clone(), collect_model_images(&model)))
                 }
                 AssetPreview::List(previews)
             }
             AssetKind::Image(image_asset) => {
                 // Get store & texture
-                let (store, mut texture) = find_texture(image_asset.hash).ok_or(format!("Image: {} not found in texture cache", image_asset.hash))?;
-                AssetPreview::Image(asset.name.clone(), translate_image(store, &mut texture)?)
+                let (store, mut texture) =
+                    asset_library::read()
+                        .find_texture(image_asset.hash).ok_or(
+                        format!("Image: {} not found in texture cache", image_asset.hash)
+                    )?;
+
+                AssetPreview::Image(asset.name(), translate_image(store, &mut texture)?)
             }
             _ => {
-                AssetPreview::RawFile(asset.name.clone(), asset.location.read_location(false)?)
+                AssetPreview::RawFile(asset.name(), asset.location.read_location(false)?)
             }
         };
 
@@ -179,7 +185,7 @@ pub fn write_raw(asset: &Asset, settings: &Settings, destination: &Path) -> Bonn
     if settings.skip_previously_exported() && destination.is_file() {
         return Ok(());
     }
-    fs::write(destination, asset.location.read_location(false)?)?;
+    fs::write(destination.join(&asset.name()), asset.location.read_location(false)?)?;
     Ok(())
 }
 
@@ -216,11 +222,11 @@ impl tessera_app::AssetManager for AssetManager {
     }
 
     fn assets_info(&self, row: usize) -> Vec<(String, Option<Color>)> {
-        let assets = self.assets.read().unwrap();
+        let library = asset_library::read();
 
-        match self.asset_at(&assets, row) {
+        match self.asset_at(&library.assets, row) {
             Some(asset) => vec![
-                (asset.name.clone(), None),
+                (asset.name(), None),
                 (asset.kind.type_name().to_string(), Some(asset.kind.color())),
                 (asset.status.to_string(), Some(asset.status.color())),
                 (asset.info(), None),
@@ -234,7 +240,7 @@ impl tessera_app::AssetManager for AssetManager {
     }
 
     fn assets_total(&self) -> usize {
-        self.assets.read().unwrap().len()
+        asset_library::read().assets.len()
     }
 
     fn search(&self, term: Option<SearchTerm>) {
@@ -263,11 +269,11 @@ impl tessera_app::AssetManager for AssetManager {
             status.sort = if index == column { sort } else { Sort::None };
         }
 
-        let assets = self.assets.read().unwrap();
+        let library = asset_library::read();
         let mut visible = self.visible.write().unwrap();
 
         visible.sort_by(|a, b| {
-            let order = assets[*a].compare(&assets[*b], column);
+            let order = library.assets[*a].compare(&library.assets[*b], column);
             match sort {
                 Sort::Descending => order.reverse(),
                 _ => order,
@@ -277,16 +283,20 @@ impl tessera_app::AssetManager for AssetManager {
         statuses
     }
 
-    fn load_files(&self, _settings: Settings, files: Vec<PathBuf>) -> Result<(), String> {
+    fn load_files(&self, settings: Settings, files: Vec<PathBuf>) -> Result<(), String> {
         if files.is_empty() {
             return Err("No files were selected.".to_string());
         }
 
         // Ensure name-db is loaded
-        load_name_db(vec![RAGE9, JOAAT]).map_err(|error| error.to_string())?;
+        load_name_db().map_err(|error| error.to_string())?;
+        // Resolve game root once from first file
+        asset_library::write().resolve_root(&files[0]);
 
-        let mut assets = self.load_paths(&files).map_err(|error| error.to_string())?;
-        self.assets.write().unwrap().append(&mut assets);
+        // Load assets
+        let assets = self.load_paths(&files, &settings).map_err(|error| error.to_string())?;
+        asset_library::write().push_assets(assets);
+
         self.refresh_visible();
 
         Ok(())
@@ -300,14 +310,14 @@ impl tessera_app::AssetManager for AssetManager {
         raw: bool,
         request_id: u64,
     ) {
-        let assets = self.assets.read().unwrap();
+        let library = asset_library::read();
 
-        let Some(asset) = self.asset_at(&assets, row) else {
+        let Some(asset) = self.asset_at(&library.assets, row) else {
             return controller.preview_update(request_id, AssetPreview::PreviewError);
         };
 
         let preview = if raw {
-            asset.location.read_location(false).map(|bytes| AssetPreview::RawFile(asset.name.clone(), bytes))
+            asset.location.read_location(false).map(|bytes| AssetPreview::RawFile(asset.name(), bytes))
         } else {
             self.preview_asset(asset, &settings)
         };
@@ -325,7 +335,7 @@ impl tessera_app::AssetManager for AssetManager {
         self.export_progress.reset(rows.len());
         self.export_cancel.reset();
 
-        let assets = self.assets.read().unwrap();
+        let library = asset_library::read();
         let semaphore = AtomicSemaphore::new();
 
         porter_threads::scope(|scope| {
@@ -334,7 +344,7 @@ impl tessera_app::AssetManager for AssetManager {
                     break;
                 }
 
-                let Some(asset) = self.asset_at(&assets, row) else {
+                let Some(asset) = self.asset_at(&library.assets, row) else {
                     self.export_progress.increment();
                     continue;
                 };

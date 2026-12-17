@@ -1,12 +1,11 @@
 use std::fs;
 use std::fs::File;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use tessera_app::{AssetStatus, Settings};
-use crate::asset::{Asset, AssetKind, Location};
+use crate::asset::{Asset, AssetKind, Location, NameHash};
 use crate::asset_manager::AssetDefinition;
-use crate::assets::drawable::export_drawable;
-use crate::prelude::{BonnieError, BonnieResult, SeekReadExt, StringPathExt};
+use crate::name_db_manager::NameDBPackageType;
+use crate::prelude::{BonnieError, BonnieResult, SeekReadExt};
 use crate::prelude::rpf9_support::TOCEntry;
 
 #[derive(Debug, Default)]
@@ -52,7 +51,7 @@ impl Bink2Header {
     }
 }
 
-pub fn bink2_asset(file: &mut File, path: &Path, name: String, entry: &mut TOCEntry) -> BonnieResult<Asset> {
+pub fn bink2_asset(file: &mut File, path: &Path, entry: &mut TOCEntry) -> BonnieResult<Asset> {
     // Read header
     let header = file.read_struct_at::<Bink2Header>(entry.file_offset.unwrap())?;
 
@@ -61,7 +60,11 @@ pub fn bink2_asset(file: &mut File, path: &Path, name: String, entry: &mut TOCEn
     {
         // Push Video asset.
         Ok(Asset {
-            name,
+            name: NameHash::new(
+                "Video",
+                entry.name_hash.unwrap(),
+                NameDBPackageType::RAGE9
+            ),
             status: AssetStatus::LOADED,
             location: Location {
                 path: PathBuf::from(path),
@@ -84,8 +87,8 @@ pub fn bink2_asset(file: &mut File, path: &Path, name: String, entry: &mut TOCEn
 }
 
 // Export a Bink2 asset (Assumes `.bk2` extension is present in asset name)
-pub fn export_bink(asset: &Asset, settings: &Settings, destination: &Path) -> BonnieResult<()> {
-    let dest = destination.join(&asset.name);
+pub fn export_bink(asset: &Asset, _: &Settings, destination: &Path) -> BonnieResult<()> {
+    let dest = destination.join(&asset.name.string);
     fs::create_dir_all(&dest.parent().unwrap())?;
     fs::write(dest, asset.location.read_location(false)?)?;
     Ok(())

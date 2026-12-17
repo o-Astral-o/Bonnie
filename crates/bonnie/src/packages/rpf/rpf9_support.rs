@@ -8,7 +8,6 @@ use crate::assets::bink::bink2_asset;
 use crate::assets::drawable::drawable_asset;
 use crate::assets::drawable_dict::{drawable_dict_asset};
 use crate::name_db_manager::NameDBPackageType::RAGE9;
-use crate::name_db_manager::resolve_name64;
 use crate::packages::rpf::rpf_support::AssetType;
 
 pub struct Alignment;
@@ -197,7 +196,7 @@ impl TOCEntry {
 }
 
 // Parse RPF9 file
-pub fn load_rpf9(path: &Path) -> BonnieResult<RPFData> {
+pub fn load_rpf9(path: &Path, _: &Settings) -> BonnieResult<RPFData> {
     // Initialize RPFData
     let mut data = RPFData {
         path: path.to_path_buf(),
@@ -211,30 +210,31 @@ pub fn load_rpf9(path: &Path) -> BonnieResult<RPFData> {
 
     // Create assets from gathered entries
     for entry in entries.iter_mut() {
-        // Resolve name from hash TODO: different prefix per asset type?
-        let name = resolve_name64("Asset", &RAGE9, entry.name_hash.unwrap());
-
         // Create assets for known types
         match entry.asset_type {
             AssetType::Drawable => {
-                data.assets.push(drawable_asset(&mut data.file, path, name, entry)?);
+                data.assets.push(drawable_asset(&mut data.file, path, entry)?);
                 continue;
             }
             AssetType::DrawableDict => {
-                data.assets.push(drawable_dict_asset(&mut data.file, path, name, entry)?);
+                data.assets.push(drawable_dict_asset(&mut data.file, path, entry)?);
                 continue;
             }
             AssetType::Bink => {
-                data.assets.push(bink2_asset(&mut data.file, path, name, entry)?);
+                data.assets.push(bink2_asset(&mut data.file, path, entry)?);
                 continue;
             }
             _ => {}
         }
 
-        // Else, push as raw file asset for now
+        // Push unknown entries as raw file asset
         let extension = entry.asset_type.extension();
         data.assets.push(Asset {
-            name: name.clone(),
+            name: NameHash::new(
+                "Asset",
+                entry.name_hash.unwrap(),
+                RAGE9
+            ),
             status: AssetStatus::LOADED,
             location: Location {
                 path: path.to_path_buf(),

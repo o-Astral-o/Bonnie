@@ -1,12 +1,13 @@
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
+use tessera_app::Settings;
 use crate::asset::Asset;
 use crate::prelude::{BonnieError, BonnieResult, SeekReadExt};
 use crate::prelude::ttpf9_support::{load_ttpf9};
-use crate::session::{load_file};
 use walkdir::WalkDir;
 use bcpack::ttpf::{Store, Texture};
+use crate::asset_library;
 
 pub struct TextureStore {
     pub store: Arc<Store>,
@@ -14,11 +15,11 @@ pub struct TextureStore {
 }
 
 // Load all TTPF files in a folder, recursively.
-pub fn load_ttpf_folder(root: PathBuf) -> BonnieResult<Vec<Asset>> {
+pub fn load_ttpf_folder(settings: &Settings) -> BonnieResult<Vec<Asset>> {
     let mut assets = Vec::new();
 
     // Find all TTPF files
-    let paths = WalkDir::new(root)
+    let paths = WalkDir::new(&asset_library::read().root)
         .into_iter()
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_file())
@@ -31,7 +32,7 @@ pub fn load_ttpf_folder(root: PathBuf) -> BonnieResult<Vec<Asset>> {
     
     // Load found TTPF files
     for path in paths {
-        let mut data = load_ttpf(&path)?;
+        let mut data = load_ttpf(&path, settings)?;
         assets.append(&mut data);
     }
     
@@ -39,13 +40,8 @@ pub fn load_ttpf_folder(root: PathBuf) -> BonnieResult<Vec<Asset>> {
 }
 
 // Load a single TTPF file.
-pub fn load_ttpf(path: &Path) -> BonnieResult<Vec<Asset>> {
+pub fn load_ttpf(path: &Path, settings: &Settings) -> BonnieResult<Vec<Asset>> {
     let mut assets = Vec::new();
-
-    // Ensure we haven't loaded already
-    if !load_file(&path) {
-        return Ok(vec![]);
-    }
 
     // Read magic
     let mut file = File::open(path)?;
@@ -54,7 +50,7 @@ pub fn load_ttpf(path: &Path) -> BonnieResult<Vec<Asset>> {
     match file.read_array_at::<u8>(0, 4)?.as_slice() {
         b"RDS5" => {
             // Parse TTPF9 assets
-            assets.append(&mut load_ttpf9(path)?);
+            assets.append(&mut load_ttpf9(path, settings)?);
         }
         _ => return Err(BonnieError::Unsupported("Unknown TTPF format".to_string())),
     }

@@ -1,10 +1,11 @@
 use std::path::{Path};
 use porter_texture::{ImageFormat};
+use tessera_app::Settings;
 use bcpack::ttpf::Store;
 use crate::asset::Asset;
+use crate::asset_library;
 use crate::assets::image::{image_asset};
 use crate::prelude::{BonnieResult};
-use crate::session::push_store;
 
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
@@ -124,11 +125,11 @@ impl TTPF9IndexEntry {
     }
 }
 
-pub fn load_ttpf9(path: &Path) -> BonnieResult<Vec<Asset>> {
+pub fn load_ttpf9(path: &Path, _: &Settings) -> BonnieResult<Vec<Asset>> {
     // Read texture list, then hand the store to the session
     let store = Store::open(path)?;
     let textures = store.textures()?;
-    push_store(store);
+    asset_library::write().push_store(store);
 
     // Create image assets
     textures

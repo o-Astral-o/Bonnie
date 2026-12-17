@@ -1,8 +1,9 @@
-use std::collections::HashMap;
+use std::sync::OnceLock;
 use porter_utils::NameDatabase;
 use crate::prelude::BonnieResult;
 use crate::rdb;
-use crate::session::SESSION;
+
+static NAME_DATABASE: OnceLock<[NameDatabase; 2]> = OnceLock::new();
 
 pub const HASH_PKG_PATH: &str = "hash_pkg\\";
 pub const RDB_EXT: &str = ".rdb";
@@ -18,38 +19,22 @@ pub enum NameDBPackageType {
     JOAAT,
 }
 
-#[derive(Debug, Clone)]
-pub struct NameDBManager {
-    pub databases: HashMap<NameDBPackageType, NameDatabase>,
-}
-impl NameDBManager {
-    pub fn new() -> Self {
-        Self {
-            databases: HashMap::new(),
-        }
+// Load all name database files, once
+pub fn load_name_db() -> BonnieResult<()> {
+    if NAME_DATABASE.get().is_some() {
+        return Ok(());
     }
-}
-
-// Load selected name database files into manager
-pub fn load_name_db(types: Vec<NameDBPackageType>) -> BonnieResult<()> {
-    let mut session = SESSION.write().unwrap();
-    for db_type in types {
-        if !session.name_db.contains_key(&db_type) {
-            let db = NameDatabase::load(NAME_DB[db_type as usize])?;
-            session.name_db.insert(db_type, db);
-        }
-    }
+    let dbs = [
+        NameDatabase::load(NAME_DB[NameDBPackageType::RAGE9 as usize])?,
+        NameDatabase::load(NAME_DB[NameDBPackageType::JOAAT as usize])?,
+    ];
+    let _ = NAME_DATABASE.set(dbs);
     Ok(())
 }
 
 // Attempt to resolve a name from a hash
 fn lookup_name(db_type: &NameDBPackageType, hash: u64) -> Option<String> {
-    let session = SESSION.write().unwrap();
-    session
-        .name_db
-        .get(db_type)
-        .and_then(|db| db.get(&hash))
-        .cloned()
+    NAME_DATABASE.get()?[*db_type as usize].get(&hash).cloned()
 }
 
 // 64-bit hashes: falls back to `{asset}_{hash:016X}`.

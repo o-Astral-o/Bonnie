@@ -7,6 +7,7 @@ use crate::assets::bink::{BinkAsset};
 use crate::assets::drawable::DrawableAsset;
 use crate::assets::drawable_dict::DrawableDictAsset;
 use crate::assets::image::ImageAsset;
+use crate::name_db_manager::{resolve_name32, resolve_name64, NameDBPackageType};
 use crate::packages::rpf::rpf_support::AssetType;
 use crate::prelude::*;
 
@@ -46,11 +47,43 @@ impl Location {
 }
 
 #[derive(Debug)]
+pub struct NameHash {
+    pub string: String,
+    pub hash: u64,
+    pub hash_type: NameDBPackageType
+}
+impl NameHash {
+    pub fn new(prefix: &str, hash: u64, hash_type: NameDBPackageType) -> Self {
+        let string = match hash_type {
+            NameDBPackageType::RAGE9 => {
+                resolve_name64(prefix, &hash_type, hash)
+            }
+            NameDBPackageType::JOAAT => {
+                resolve_name32(prefix, &hash_type, hash as u32)
+            }
+        };
+        Self {
+            string,
+            hash,
+            hash_type,
+        }
+    }
+}
+
+#[derive(Debug)]
 pub struct Asset {
-    pub name: String,
+    pub name: NameHash,
     pub status: AssetStatus,
     pub location: Location,
     pub kind: AssetKind,
+}
+impl Asset {
+    pub fn name(&self) -> String {
+        self.name.string.clone()
+    }
+    pub fn hash(&self) -> u64 {
+        self.name.hash.clone()
+    }
 }
 
 /// Per-kind metadata, listed in the order the Type column sorts and filters them.
@@ -231,15 +264,15 @@ impl AssetKind {
             AssetKind::DrawableDict(_) => "DrawableDicts",
             AssetKind::Image(_) => "Images",
             AssetKind::Bink(_) => "Videos",
-            _ => "",
+            _ => "Binary",
         }
     }
 }
 
 impl Asset {
-    pub fn new(name: impl Into<String>, location: Location, kind: AssetKind) -> Self {
+    pub fn new(name: NameHash, location: Location, kind: AssetKind) -> Self {
         Self {
-            name: name.into(),
+            name,
             status: AssetStatus::LOADED,
             location,
             kind,
@@ -248,7 +281,7 @@ impl Asset {
 
     /// The last path component, for export file names.
     pub fn file_name(&self) -> &str {
-        self.name.rsplit(['/', '\\']).next().unwrap_or(&self.name)
+        self.name.string.rsplit(['/', '\\']).next().unwrap_or(&self.name.string)
     }
 
     // Prepare the destination for an export: the folder the asset goes under, and the file name (without extension).
@@ -301,7 +334,7 @@ impl Asset {
     /// What the search box matches against: the name plus whatever numbers each kind has
     /// (`bones:>100`, `width:2048`, ...).
     pub fn search_asset(&self) -> SearchAsset {
-        let search = SearchAsset::new(self.name.clone()).kind_index(self.kind.index() as u8);
+        let search = SearchAsset::new(self.name.string.clone()).kind_index(self.kind.index() as u8);
 
         match &self.kind {
             // AssetKind::Model(model) => search
@@ -331,7 +364,7 @@ impl Asset {
     /// Orders two assets by a column, for the table's sort.
     pub fn compare(&self, other: &Asset, column: usize) -> Ordering {
         match column {
-            0 => self.name.cmp(&other.name),
+            0 => self.name.string.cmp(&other.name.string),
             1 => self.kind.index().cmp(&other.kind.index()),
             2 => self.status.to_string().cmp(&other.status.to_string()),
             3 => self.compare_details(other),
